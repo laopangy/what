@@ -71,7 +71,7 @@
 │               ▼                                              │
 │  ┌──────────────────────────────────────────────────────┐    │
 │  │  Workbench (AI 工作台) :5174                            │    │
-│  │  • MusicEmbed (webview → Music :5173)                  │    │
+│  │  • ModuleStage (webview → 5 apps)                      │    │
 │  │  • /api → :3000  Workbench server                      │    │
 │  │  • /api/music → :3001  Music server (proxy)            │    │
 │  └────────────┬─────────────────────────────────────────┘    │
@@ -687,7 +687,7 @@ authHelper.getLoginQr()
     │                                        └── /api/music/* Proxy
     │                                            └── HTTP ──▶ Music Server (:3001)
     │
-    ├── MusicEmbed / ToolsEmbed / FitnessEmbed / OutdoorEmbed（Electron webview）
+    ├── ModuleStage（常驻 webview 池：music / journal / tools / fitness / outdoor）
     │
     └── WebSocket ws://localhost:3001/ws ──▶ Music Server
             └── MiniPlayer 获取实时播放状态
@@ -700,13 +700,15 @@ authHelper.getLoginQr()
 | 路径 | 组件 | 功能 |
 |------|------|------|
 | `/` | `ChatPanel` | AI 对话界面 |
-| `/music` | `MusicEmbed` | 🆕 嵌入 Music 应用（Electron webview） |
-| `/journal` | `JournalEmbed` | 嵌入随手记 |
-| `/tools` | `ToolsEmbed` | 嵌入工具模块；`?page=timer`、`timer-history`、`beads`、`pet`、`yunxiao` 直接打开对应子页（供 AI 的 `open_module` 使用） |
-| `/outdoor` | `OutdoorEmbed` | 嵌入户外完整行程应用（Electron webview） |
+| `/music` | `ModuleStage` | 嵌入 Music 应用（常驻 webview；`?view=settings`、`?query=` 透传） |
+| `/journal` | `ModuleStage` | 嵌入随手记（常驻 webview） |
+| `/tools` | `ModuleStage` | 嵌入工具模块；`?page=timer`、`timer-history`、`beads`、`pet`、`yunxiao` 直接打开对应子页（供 AI 的 `open_module` 使用） |
+| `/outdoor` | `ModuleStage` | 嵌入户外完整行程应用（常驻 webview） |
 | `/cycling` | `Navigate` | 兼容旧入口并跳转到 `/outdoor` |
-| `/fitness` | `FitnessEmbed` | 嵌入肌肉大应用（Electron webview） |
+| `/fitness` | `ModuleStage` | 嵌入肌肉大应用（常驻 webview） |
 | `/travel` | `Navigate` | 兼容旧入口并跳转到 `/outdoor` |
+
+> 模块路径不再注册 `<Route>`，由 `ModuleStage` 根据 `location.pathname` 决定激活哪个常驻 webview；首次进入或侧栏悬停时创建，之后切换只改可见性并保留模块内状态。
 
 #### 组件树
 
@@ -716,7 +718,7 @@ App
     ├── Sidebar
     │   ├── 模块链接（AI 对话/音乐/随手记/户外/健身/工具）
     │   └── 状态指示器
-    ├── <Routes>
+    ├── <Routes>（仅首页与旧路由跳转）
     │   ├── ChatPanel
     │   │   ├── 欢迎页（未对话时）
     │   │   │   ├── Logo + 标题（“你的私人助手”）
@@ -732,9 +734,8 @@ App
     │   │   ├── 随手记已解锁提示条（含“立即锁定”按钮）
     │   │   ├── TypingIndicator（加载动画）
     │   │   └── ChatInput（输入框 + 发送按钮）
-    │   ├── MusicEmbed（Electron webview）
-    │   ├── JournalEmbed / ToolsEmbed（Electron webview）
-    │   └── PlaceholderPage / PasswordGate
+    │   └── Navigate（`/cycling`、`/travel` → `/outdoor`）
+    ├── ModuleStage（常驻 webview 池：按路径激活 music / journal / tools / fitness / outdoor）
     └── DesktopPetLayer（跨路由灵宠悬浮层）
 ```
 
@@ -1118,7 +1119,7 @@ Tools 前端使用 React 19、React Router 7 与 Tailwind CSS 4，端口为 `517
 │  │  Workbench   │                                │
 │  │  :5174 (Dev) │                                │
 │  │              │                                │
-│  │  MusicEmbed  │                                │
+│  │  ModuleStage │                                │
 │  │  (webview)   │                                │
 │  └──────────────┘                                │
 └────────────────────────────────────────────────┘
@@ -1281,7 +1282,7 @@ npm run build
 - 饮食历史：饮食页按所选日期汇总与展示记录，支持前后一天、日历、回到今天和全部已有记录日期列表；手动与 AI 补录均使用所选日期，AI 接口不传日期时兼容默认今天。历史汇总仅以当前身体目标作为参考，不伪造历史目标快照；已有记录仍保存在加密仓库，不清理历史。
 - 身体数据：基础资料与目标修改后防抖自动保存并实时重算营养目标；减脂时可填写目标体重和希望完成日期，系统显示周期、目标周减重速度、测算所需每日缺口、计划可执行性及因安全限幅产生的预计完成日期。“日常活动量”不可手动选择，系统根据每周计划中的力量/有氧训练日和有时长的恢复活动自动分析，计划增删改或重新生成后同步更新热量目标。今日体重和可选体脂同样自动写入，并以最新晨重同步当前体重。每天称重后立即评估，但至少积累连续 7 天才根据近期均重趋势以每次 100 kcal、最高 ±400 kcal 的幅度调整饮食目标，调整后冷却 7 天，避免单日水分变化造成频繁改计划；评估结果同步展示在身体页和自动生成计划中。展示最近八次体重趋势，并支持直接修改历史记录的日期、体重与体脂或确认后删除
 - 目标计算：根据性别、年龄、身高、体重、计划分析出的活动量和增肌/减脂/保持目标，使用 Mifflin-St Jeor 公式依次计算基础代谢、维持热量、计划热量缺口或盈余和建议摄入量；未设置减脂期限时默认从维持热量扣除 350 kcal，设置目标后按体重差和剩余天数估算所需缺口，超过约 0.9 kg/周时限制为最多 1000 kcal/天，目标 BMI 低于 18.5 或已经达到目标时停止继续制造计划缺口。最终目标叠加连续体重趋势修正，不需要用户再次手动扣减。身体数据页展示完整计算链、建议餐次热量分配，今日总览在存在饮食记录时显示已记录摄入与维持热量的阶段差值，并提示全天记录完整后才接近实际缺口；同时计算蛋白质、碳水、脂肪和饮水目标
-- Workbench 集成：`/fitness` 通过 `FitnessEmbed` webview 加载 `http://localhost:5176`
+- Workbench 集成：`/fitness` 由 `ModuleStage` 常驻 webview 加载 `http://localhost:5176`
 
 Fitness API：
 
@@ -1329,7 +1330,7 @@ Fitness API：
 - 加密管理：新行程与高德配置写入根目录 `data/what.vault` 的 `outdoor` 分区，保留旧版估算记录。旧模板生成及写入 API 返回 410，旧记录仍可读取/删除
 - 密钥配置：「账号与服务」设置输入 Web 端 Key、JS 安全密钥、Web 服务 Key；不回显已保存表单值，Web 服务 Key 不返回前端。桌面本地版 JS 密钥在浏览器运行时可见，公开部署前需要安全代理。后端只监听 127.0.0.1，限制来源，不记录请求/密钥日志
 - 验证：`npm run test -w server`（Outdoor 内）测试排程/适配器/隔离加密存储；`node Outdoor/tests/api-smoke.mjs` 测试隔离 Express API；`Outdoor/tests/browser-smoke.mjs` 使用本机 Playwright + 模拟 API 测试交互，不访问用户数据
-- Workbench 集成：`/outdoor` 通过 `OutdoorEmbed` webview 加载 `http://localhost:5177`；旧 `/cycling` 与 `/travel` 路由兼容跳转
+- Workbench 集成：`/outdoor` 由 `ModuleStage` 常驻 webview 加载 `http://localhost:5177`；旧 `/cycling` 与 `/travel` 路由兼容跳转
 
 Outdoor API：
 
@@ -1593,3 +1594,4 @@ Outdoor API：
 | 2026-12-08 | Qoder | 根目录/Electron 启动页 | 修复启动页停在 100% 无法继续：应用外壳与 webview 禁用 Alt+←/→ 与鼠标侧键历史回退，进入工作台后清空导航历史，误回启动页时自动重新载入；就绪状态提供“进入工作台”兜底按钮；启动页切换为 macOS 深色视觉（中性灰 + 系统绿） | `electron/main.js`, `electron/preload.js`, `electron/loading.html`, `PROJECT.md`, `CLAUDE.md` |
 | 2026-12-08 | Qoder | Music/双源聚合 | Music 默认首页改为双源聚合页：合并网易云每日推荐/收藏/歌单/历史与 QQ 歌单/猜你喜欢，推荐按歌名+主歌手去重后交替排列并标注来源，支持混合音源整组播放；两源歌单同墙展示并下钻各自详情页，单源完整主页保留在 `/source/:provider`。风格分析新增“双源聚合”，`/api/analyze/style` 支持 `playlists:[{provider,id}]`，混合模式从网易云每日推荐与 QQ 猜你喜欢构建候选，排除已分析与已收藏歌曲后由 AI 精选，响应返回 `provider=mixed` 与两源歌曲数 | `Music/client/src/components/dashboard/MergedHome.tsx`, `SourceHome.tsx`, `MusicHome.tsx`, `HomePage.tsx`, `StyleAnalyzer.tsx`, `Music/client/src/api/client.ts`, `Music/client/src/App.tsx`, `Music/server/src/routes/analyze.ts`, `PROJECT.md` |
 | 2026-12-08 | Qoder | Workbench/视觉重构 | 工作台外壳改为 macOS 深色风格：中性深灰三级表面与细线层级、SF 优先字体与 13px 正文、系统绿强调色、毛玻璃侧栏/顶栏/浮层、macOS 悬浮滚动条；移除动态网格与点阵背景，只保留柔和光源；统一 120–220ms 动效曲线、页面进场、按压反馈与减少动态支持；对话空态、气泡、输入框、工具卡、确认卡、随手记解锁卡、二维码卡、密码页和启动页同步套用；嵌入模块视觉令牌留待后续对齐 | `workbench/client/src/index.css`, `components/layout/WorkbenchLayout.tsx`, `StartupSplash.tsx`, `components/chat/ChatPanel.tsx`, `ChatInput.tsx`, `MessageBubble.tsx`, `ToolCallCard.tsx`, `TypingIndicator.tsx`, `JournalUnlockCard.tsx`, `ConfirmActionCard.tsx`, `LoginQRCard.tsx`, `PasswordGate.tsx`, `CLAUDE.md`, `PROJECT.md` |
+| 2026-12-08 | Qoder | Workbench/页面切换 | 修复切换模块页卡顿：删除每次路由变化都卸载重建的 5 个 Embed 组件，改为 `ModuleStage` 常驻 webview 池，按路径激活且只在首次进入或侧栏悬停时创建，之后切换仅改变可见性并保留模块内状态；`/music`、`/journal`、`/tools`、`/outdoor`、`/fitness` 不再注册 `<Route>`；实测切换耗时约 120ms | `workbench/client/src/components/layout/ModuleStage.tsx`（新增）, `WorkbenchLayout.tsx`, `workbench/client/src/App.tsx`, `workbench/client/src/index.css`, 删除 `components/chat/{MusicEmbed,JournalEmbed,ToolsEmbed,FitnessEmbed,OutdoorEmbed}.tsx`, `PROJECT.md` |

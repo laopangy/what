@@ -1,22 +1,25 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, BookOpen, ChevronRight, Dumbbell, Home, Mountain, Music, Radio, RefreshCw, Search, Settings, Sparkles, Wrench } from "lucide-react";
 import DesktopPetLayer from "../pet/DesktopPetLayer";
 import WindowTitleBar from "./WindowTitleBar";
+import ModuleStage, { moduleIdFromPath, type ModuleId, type ModuleStageHandle } from "./ModuleStage";
 
 const modules = [
   { name: "AI 对话", icon: Home, path: "/" },
-  { name: "音乐", icon: Radio, path: "/music" },
-  { name: "随手记", icon: BookOpen, path: "/journal" },
-  { name: "户外", icon: Mountain, path: "/outdoor" },
-  { name: "肌肉大", icon: Dumbbell, path: "/fitness" },
-  { name: "工具", icon: Wrench, path: "/tools" },
+  { name: "音乐", icon: Radio, path: "/music", module: "music" as ModuleId },
+  { name: "随手记", icon: BookOpen, path: "/journal", module: "journal" as ModuleId },
+  { name: "户外", icon: Mountain, path: "/outdoor", module: "outdoor" as ModuleId },
+  { name: "肌肉大", icon: Dumbbell, path: "/fitness", module: "fitness" as ModuleId },
+  { name: "工具", icon: Wrench, path: "/tools", module: "tools" as ModuleId },
 ];
 
 export default function WorkbenchLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [search, setSearch] = useState("");
+  const stageRef = useRef<ModuleStageHandle>(null);
+  const activeModule = moduleIdFromPath(location.pathname);
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -33,6 +36,7 @@ export default function WorkbenchLayout({ children }: { children: ReactNode }) {
         <nav className="flex flex-col items-center gap-1.5" aria-label="工作台模块">
           {modules.map((module, index) => (
             <NavLink key={`${module.name}-${index}`} to={module.path} end={module.path === "/"} aria-label={module.name} title={module.name}
+              onMouseEnter={() => module.module && stageRef.current?.warm(module.module)}
               className={({ isActive }) => `qq-rail-link group relative w-12 h-12 rounded-xl flex items-center justify-center smooth ${
                 isActive
                   ? "bg-white/[0.10] text-white ring-1 ring-inset ring-white/10"
@@ -67,7 +71,10 @@ export default function WorkbenchLayout({ children }: { children: ReactNode }) {
           <WindowTitleBar />
         </header>
         <main className="h-full overflow-hidden pt-14">
-          <div key={location.pathname} className="page-enter h-full">{children}</div>
+          <div className="relative h-full">
+            <div className={activeModule ? "invisible h-full" : "page-enter h-full"}>{children}</div>
+            <ModuleStage ref={stageRef} activeModule={activeModule} />
+          </div>
         </main>
         <DesktopPetLayer />
       </section>
