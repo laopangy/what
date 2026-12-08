@@ -59,7 +59,7 @@ export default function StartupSplash() {
     <div
       role="status"
       aria-live="polite"
-      className={`fixed inset-0 z-[200] grid place-items-center bg-[#0b0b08] transition-opacity duration-300 ${fading ? "opacity-0" : "opacity-100"}`}
+      className={`fixed inset-0 z-[200] grid place-items-center bg-bg transition-opacity duration-300 ${fading ? "opacity-0" : "opacity-100"}`}
     >
       <div className="w-[min(420px,82vw)]">
         <div className="flex items-start justify-between gap-6">

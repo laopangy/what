@@ -40,14 +40,14 @@ export default function JournalUnlockCard({ onUnlocked }: { onUnlocked: () => vo
   const blocked = !password || submitting || waitSeconds > 0;
 
   return (
-    <div className="msg-enter ml-[38px] w-[22rem] max-w-[calc(100%-38px)] rounded-xl glass border border-border/60 p-3.5">
+    <div className="msg-enter ml-[38px] w-[22rem] max-w-[calc(100%-38px)] rounded-2xl bg-surface/95 border border-border/70 p-4">
       <div className="flex items-start gap-2.5">
-        <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/[0.10] ring-1 ring-inset ring-accent/25">
+        <div className="grid h-7 w-7 shrink-0 place-items-center rounded-[9px] bg-accent/[0.10] ring-1 ring-inset ring-accent/25">
           <Lock className="h-3.5 w-3.5 text-accent-dim" strokeWidth={1.7} />
         </div>
         <div className="min-w-0">
-          <p className="text-[12px] font-medium text-text">随手记已锁定</p>
-          <p className="mt-0.5 text-[10px] leading-relaxed text-text-dim/70">
+          <p className="text-[13px] font-medium text-text">随手记已锁定</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-white/45">
             输入工作台数据密码解锁，密码只用于本次解锁，不会发给 AI。5 分钟无操作会自动锁定。
           </p>
         </div>
@@ -60,8 +60,8 @@ export default function JournalUnlockCard({ onUnlocked }: { onUnlocked: () => vo
           void unlock();
         }}
       >
-        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg/60 px-2.5 ring-1 ring-inset ring-border/70 focus-within:ring-accent/45 smooth">
-          <KeyRound className="h-3.5 w-3.5 shrink-0 text-text-dim/50" strokeWidth={1.7} />
+        <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-white/[0.05] px-2.5 ring-1 ring-inset ring-white/[0.08] focus-within:ring-accent/45 smooth">
+          <KeyRound className="h-3.5 w-3.5 shrink-0 text-white/30" strokeWidth={1.7} />
           <input
             type="password"
             value={password}
@@ -74,20 +74,20 @@ export default function JournalUnlockCard({ onUnlocked }: { onUnlocked: () => vo
             autoFocus
             aria-label="工作台数据密码"
             placeholder="工作台数据密码"
-            className="min-w-0 flex-1 bg-transparent text-[12px] text-text outline-none placeholder:text-text-dim/40"
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-text outline-none placeholder:text-white/30"
           />
         </label>
         <button
           type="submit"
           disabled={blocked}
-          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 text-[11px] font-semibold text-[#123a2b] hover:bg-accent-dim disabled:cursor-not-allowed disabled:opacity-40 smooth"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] font-semibold text-[#0c2e16] hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40 smooth"
         >
           {waitSeconds > 0 ? `${waitSeconds} 秒后重试` : "解锁并继续"}
           {submitting ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
         </button>
       </form>
 
-      <p className="mt-2 min-h-4 text-[10px] text-red-200/90" aria-live="polite">{error}</p>
+      <p className="mt-2 min-h-4 text-[11px] text-red-300/90" aria-live="polite">{error}</p>
     </div>
   );
 }

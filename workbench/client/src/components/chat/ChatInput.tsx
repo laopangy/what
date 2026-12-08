@@ -36,13 +36,12 @@ export default function ChatInput({ onSend, disabled, autoFocus = true }: Props)
   const canSend = !disabled && text.trim().length > 0;
 
   return (
-    <div className="px-4 pb-3 pt-2">
+    <div className="px-4 pb-3.5 pt-2">
       <div
-        className={`flex items-end gap-3 px-3.5 py-2 rounded-xl transition-all duration-200
-          bg-surface-raised/80 border shadow-[0_10px_28px_rgb(0_0_0_/_0.22)]
+        className={`flex items-end gap-2.5 px-3 py-2 rounded-2xl bg-white/[0.05] border transition-all duration-200
           ${focused
-            ? "border-accent/45 shadow-[0_10px_30px_rgb(28_47_58_/_0.24),0_0_0_1px_rgb(0_232_137_/_0.10)]"
-            : "border-border/70 hover:border-border-glow/70"
+            ? "border-accent/40 ring-1 ring-accent/25 shadow-[0_8px_24px_rgb(0_0_0_/_0.28)]"
+            : "border-white/[0.08] hover:border-white/[0.14]"
           }`}
       >
         <textarea
@@ -56,22 +55,22 @@ export default function ChatInput({ onSend, disabled, autoFocus = true }: Props)
           rows={1}
           maxLength={MAX_MESSAGE_LENGTH}
           disabled={disabled}
-          className="flex-1 resize-none bg-transparent text-[12px] text-text placeholder:text-text-dim/45 outline-none py-1.5 disabled:opacity-50 leading-relaxed"
+          className="flex-1 resize-none bg-transparent text-[13px] text-text placeholder:text-white/30 outline-none py-1.5 disabled:opacity-50 leading-relaxed"
         />
 
         <button
           onClick={handleSend}
           disabled={!canSend}
-          className={`shrink-0 p-2 rounded-lg smooth flex items-center justify-center ${
+          className={`shrink-0 w-8 h-8 rounded-full smooth flex items-center justify-center ${
             canSend
-              ? "bg-accent text-[#123a2b] shadow-[0_4px_14px_rgb(0_232_137_/_0.18)] hover:bg-accent-dim"
+              ? "bg-accent text-[#0c2e16] hover:brightness-105 active:scale-95"
               : disabled
-                ? "bg-accent/10 text-accent-dim/60"
-                : "bg-surface text-text-dim/30"
+                ? "bg-white/[0.06] text-accent-dim/50"
+                : "bg-white/[0.06] text-white/25"
           }`}
         >
           {disabled ? (
-            <Sparkles className="w-4 h-4 animate-pulse" />
+            <Sparkles className="w-3.5 h-3.5 animate-pulse" />
           ) : (
             <ArrowUp className="w-4 h-4" />
           )}

@@ -140,7 +140,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
       </header>
 
       <main className="relative min-h-screen px-6 pt-20 pb-8 grid place-items-center">
-        <div className="vault-enter relative z-10 w-full max-w-[940px] grid overflow-hidden rounded-[1.75rem] border border-white/[0.10] bg-[#33414a]/70 shadow-[0_32px_90px_rgb(21_34_42_/_0.38),inset_0_1px_rgb(255_255_255_/_0.08)] backdrop-blur-2xl md:grid-cols-[1.08fr_0.92fr]">
+        <div className="vault-enter relative z-10 w-full max-w-[940px] grid overflow-hidden rounded-[1.75rem] border border-white/[0.08] bg-[#242428]/70 shadow-[0_32px_90px_rgb(0_0_0_/_0.45),inset_0_1px_rgb(255_255_255_/_0.07)] backdrop-blur-2xl md:grid-cols-[1.08fr_0.92fr]">
           <section className="relative hidden min-h-[510px] flex-col justify-between overflow-hidden border-r border-white/[0.07] p-10 md:flex">
             <div className="vault-halo" aria-hidden="true" />
             <div className="relative">
@@ -168,7 +168,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
             </div>
           </section>
 
-          <section className="flex min-h-[510px] flex-col justify-center bg-[#45545e]/34 px-7 py-10 sm:px-10">
+          <section className="flex min-h-[510px] flex-col justify-center bg-white/[0.015] px-7 py-10 sm:px-10">
             <div className="mb-8">
               <div className="mb-5 grid h-12 w-12 place-items-center rounded-[0.9rem] bg-accent/[0.11] text-accent ring-1 ring-inset ring-accent/25 shadow-[0_10px_30px_rgb(0_232_137_/_0.09)]">
                 <Fingerprint className="h-6 w-6" strokeWidth={1.55} />
@@ -180,7 +180,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
 
             <div className="space-y-3">
               <label htmlFor="vault-password" className="block text-[10px] font-medium text-white/58">访问密码</label>
-              <div className={`group flex h-12 items-center gap-3 rounded-xl bg-[#26343d]/55 px-3.5 ring-1 ring-inset transition-all duration-200 ${error ? "ring-red-300/45" : "ring-white/[0.10] focus-within:ring-accent/50 focus-within:bg-[#26343d]/78"}`}>
+              <div className={`group flex h-12 items-center gap-3 rounded-xl bg-white/[0.05] px-3.5 ring-1 ring-inset transition-all duration-200 ${error ? "ring-red-300/45" : "ring-white/[0.08] focus-within:ring-accent/50 focus-within:bg-white/[0.07]"}`}>
                 <KeyRound className="h-4 w-4 shrink-0 text-white/35 group-focus-within:text-accent" strokeWidth={1.6} />
                 <input
                   id="vault-password"
@@ -202,7 +202,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
                 {error && <p className="flex items-center gap-1.5 text-[10px] text-red-200/90"><span className="h-1 w-1 rounded-full bg-red-300" />{error}</p>}
               </div>
 
-              <button type="button" onClick={() => void handleUnlock()} disabled={!pwd || unlocking} className="group flex h-12 w-full items-center justify-between rounded-xl bg-accent px-4 text-[#133127] shadow-[0_12px_28px_rgb(0_232_137_/_0.14)] transition duration-200 hover:bg-accent-dim hover:shadow-[0_16px_34px_rgb(0_232_137_/_0.19)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-35">
+              <button type="button" onClick={() => void handleUnlock()} disabled={!pwd || unlocking} className="group flex h-12 w-full items-center justify-between rounded-xl bg-accent px-4 text-[#0c2e16] shadow-[0_12px_28px_rgb(48_209_88_/_0.14)] transition duration-200 hover:brightness-105 hover:shadow-[0_16px_34px_rgb(48_209_88_/_0.19)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-35">
                 <span className="text-[11px] font-semibold">{unlocking ? "正在解密" : "进入工作台"}</span>
                 {unlocking ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />}
               </button>

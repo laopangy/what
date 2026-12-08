@@ -29,7 +29,7 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
     <div className={`flex gap-2.5 msg-enter ${isUser ? "justify-end" : "justify-start"}`}>
       {/* AI avatar */}
       {!isUser && (
-        <div className="w-7 h-7 rounded-lg bg-accent/12 border border-accent/25 flex items-center justify-center shrink-0 mt-0.5">
+        <div className="w-7 h-7 rounded-[9px] bg-accent/12 ring-1 ring-inset ring-accent/25 flex items-center justify-center shrink-0 mt-0.5">
           <Sparkles className="w-3.5 h-3.5 text-accent-dim" strokeWidth={1.7} />
         </div>
       )}
@@ -47,8 +47,8 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
         {/* Message bubble */}
         {message.masked ? (
           <div
-            className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-dashed border-border/60 text-[12px] italic text-text-dim/60 ${
-              isUser ? "rounded-br-sm" : "rounded-bl-sm"
+            className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border border-dashed border-white/[0.12] text-[13px] italic text-white/40 ${
+              isUser ? "rounded-br-md" : "rounded-bl-md"
             }`}
           >
             <Lock className="w-3 h-3" strokeWidth={1.8} />
@@ -56,10 +56,10 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
           </div>
         ) : (
           <div
-            className={`px-3.5 py-2.5 rounded-xl text-[12px] leading-relaxed whitespace-pre-wrap ${
+            className={`px-3.5 py-2.5 rounded-2xl text-[13px] leading-relaxed whitespace-pre-wrap ${
               isUser
-                ? "bg-accent/[0.13] text-text rounded-br-sm border border-accent/20"
-                : "glass border border-border/60 text-text rounded-bl-sm"
+                ? "bg-accent/[0.13] text-text border border-accent/20 rounded-br-md"
+                : "bg-surface/95 border border-border/70 text-text rounded-bl-md"
             }`}
           >
             {message.content}
@@ -73,8 +73,8 @@ export default function MessageBubble({ message }: { message: ChatMessage }) {
 
       {/* User avatar */}
       {isUser && (
-        <div className="w-7 h-7 rounded-lg bg-purple/15 border border-purple/25 flex items-center justify-center shrink-0 mt-0.5">
-          <User className="w-3.5 h-3.5 text-[#b9829d]" strokeWidth={1.7} />
+        <div className="w-7 h-7 rounded-[9px] bg-white/[0.07] ring-1 ring-inset ring-white/10 flex items-center justify-center shrink-0 mt-0.5">
+          <User className="w-3.5 h-3.5 text-white/55" strokeWidth={1.7} />
         </div>
       )}
     </div>

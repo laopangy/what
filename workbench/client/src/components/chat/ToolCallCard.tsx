@@ -40,17 +40,17 @@ export default function ToolCallCard({ messageId, toolCall }: { messageId: strin
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-accent/[0.07] border border-accent/20 text-accent-dim hover:bg-accent/[0.11] hover:border-accent/30 smooth group"
+        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.05] border border-white/[0.08] text-text-dim hover:bg-white/[0.08] hover:border-white/[0.14] hover:text-text smooth group"
       >
-        <Icon className="w-3 h-3 text-accent-dim/70 group-hover:text-accent-dim smooth" />
+        <Icon className="w-3 h-3 text-accent-dim/80 group-hover:text-accent-dim smooth" />
         <span className="font-medium">{toolCall.label ?? toolCall.name}</span>
-        {summary && <span className="text-text-dim/50 truncate max-w-[160px]">· {summary}</span>}
-        <span className="ml-auto text-accent-dim/40">
+        {summary && <span className="text-white/40 truncate max-w-[160px]">· {summary}</span>}
+        <span className="ml-auto text-white/30">
           {open ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
         </span>
       </button>
       {open && toolCall.result !== undefined && (
-        <pre className="mt-1.5 p-3 rounded-lg bg-bg/70 border border-border/60 text-[10px] text-text-dim overflow-auto max-h-40 leading-relaxed">
+        <pre className="mt-1.5 p-3 rounded-lg bg-black/25 border border-white/[0.07] text-[11px] text-white/55 overflow-auto max-h-40 leading-relaxed">
           {JSON.stringify(toolCall.result, null, 2)}
         </pre>
       )}

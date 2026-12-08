@@ -9,7 +9,7 @@ import TypingIndicator from "./TypingIndicator";
 import JournalUnlockCard from "./JournalUnlockCard";
 
 const hints = [
-  { text: "午饭吃了一碗牛肉面，帮我记一下", icon: Utensils },
+  { text: "午饭吃了碗牛肉面，记一下", icon: Utensils },
   { text: "今天还能吃多少热量？", icon: Flame },
   { text: "定时任务最近执行得怎么样？", icon: History },
   { text: "我最近保存的行程有哪些？", icon: Mountain },
@@ -36,47 +36,47 @@ export default function ChatPanel() {
   return (
     <div className="flex flex-col h-full max-w-[860px] mx-auto w-full relative">
       {messages.length === 0 ? (
-        <div className="flex-1 flex flex-col items-center justify-center gap-5 px-6 pb-8">
+        <div className="flex-1 flex flex-col items-center justify-center gap-6 px-6 pb-8">
           {/* Animated logo */}
           <div className="relative">
-            <div className="absolute -inset-3 rounded-2xl bg-accent/10 blur-2xl" />
-            <div className="relative w-16 h-16 rounded-xl bg-accent flex items-center justify-center border border-white/20 shadow-[0_14px_32px_rgb(28_47_58_/_0.26)]">
-              <Sparkles className="w-8 h-8 text-[#123a2b]" strokeWidth={1.7} />
+            <div className="absolute -inset-3 rounded-2xl bg-accent/8 blur-2xl" />
+            <div className="relative w-16 h-16 rounded-2xl bg-accent/[0.12] ring-1 ring-inset ring-accent/25 flex items-center justify-center">
+              <Sparkles className="w-7 h-7 text-accent-dim" strokeWidth={1.6} />
             </div>
           </div>
 
           {/* Title */}
-          <div className="text-center space-y-1.5">
-            <p className="text-[9px] uppercase tracking-[0.3em] text-accent-dim/65">Personal operating desk</p>
-            <h1 className="text-2xl font-semibold text-text tracking-tight">
+          <div className="text-center space-y-2">
+            <p className="text-[10px] uppercase tracking-[0.28em] text-white/30">Personal operating desk</p>
+            <h1 className="text-2xl font-semibold text-text tracking-[-0.02em]">
               阿潘阿潘潘的<span className="text-accent-dim">工作台</span>
             </h1>
-            <p className="text-text-dim/65 text-[12px] max-w-sm leading-relaxed">
+            <p className="text-white/50 text-[13px] max-w-sm leading-relaxed">
               你的私人助手 · 饮食训练、定时任务、户外行程、音乐与随手记
             </p>
           </div>
 
           {/* Hint chips */}
-          <div className="grid grid-cols-2 gap-2 max-w-md w-full">
+          <div className="grid grid-cols-2 gap-2.5 max-w-md w-full">
             {hints.map(({ text, icon: Icon }) => (
               <button
                 key={text}
                 type="button"
                 onClick={() => sendMessage(text)}
-                className="group px-3 py-2 rounded-lg bg-surface-raised/65 border border-border/60 text-text-dim text-[11px] text-left
-                           hover:bg-accent/[0.08] hover:border-accent/30 hover:text-text smooth"
+                className="group px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.07] text-white/60 text-[12px] text-left
+                           hover:bg-white/[0.07] hover:border-white/[0.12] hover:text-text smooth"
               >
-                <Icon className="w-3.5 h-3.5 inline mr-2 text-accent-dim/75 group-hover:text-accent-dim smooth" strokeWidth={1.7} />
+                <Icon className="w-3.5 h-3.5 inline mr-2 text-accent-dim/70 group-hover:text-accent-dim smooth" strokeWidth={1.7} />
                 {text}
               </button>
             ))}
           </div>
 
           {/* Bottom hint */}
-          <p className="text-[10px] text-text-dim/35">Shift + Enter 换行 · Enter 发送</p>
+          <p className="text-[11px] text-white/25">Shift + Enter 换行 · Enter 发送</p>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
           {messages.map((msg) => (
             <MessageBubble key={msg.id} message={msg} />
           ))}
@@ -88,13 +88,13 @@ export default function ChatPanel() {
 
       {journalToken && (
         <div className="px-4 -mb-1 flex">
-          <div className="flex items-center gap-2 rounded-lg bg-accent/[0.07] border border-accent/20 pl-2.5 pr-1 py-1 text-[10px] text-accent-dim/85">
-            <LockOpen className="w-3 h-3" strokeWidth={1.8} />
+          <div className="flex items-center gap-2 rounded-lg bg-white/[0.05] border border-white/[0.08] pl-2.5 pr-1 py-1 text-[11px] text-text-dim">
+            <LockOpen className="w-3 h-3 text-accent-dim" strokeWidth={1.8} />
             随手记已解锁 · 5 分钟无操作自动锁定
             <button
               type="button"
               onClick={lockJournal}
-              className="rounded-md px-2 py-0.5 text-text-dim hover:bg-white/[0.06] hover:text-text smooth"
+              className="smooth rounded-md px-2 py-0.5 text-white/45 hover:bg-white/[0.06] hover:text-text"
             >
               立即锁定
             </button>

@@ -74,12 +74,12 @@ export default function ConfirmActionCard({ messageId, confirmation }: Props) {
   const state = status === "pending" ? undefined : STATUS[status];
 
   return (
-    <div className="mt-1.5 w-[22rem] max-w-full rounded-xl border border-amber-200/25 bg-amber-200/[0.06] p-3">
+    <div className="mt-1.5 w-[22rem] max-w-full rounded-2xl border border-amber-300/20 bg-amber-300/[0.05] p-3.5">
       <div className="flex items-start gap-2.5">
-        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-200/85" strokeWidth={1.7} />
+        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-200/80" strokeWidth={1.7} />
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-medium tracking-wide text-amber-100/70">需要你确认</p>
-          <p className="mt-0.5 break-words text-[12px] leading-relaxed text-text">{summary}</p>
+          <p className="text-[11px] font-medium tracking-wide text-amber-100/65">需要你确认</p>
+          <p className="mt-0.5 break-words text-[13px] leading-relaxed text-text">{summary}</p>
         </div>
       </div>
 
@@ -90,18 +90,18 @@ export default function ConfirmActionCard({ messageId, confirmation }: Props) {
         </p>
       ) : (
         <div className="mt-2.5 flex items-center justify-end gap-2">
-          {error && <p className="mr-auto text-[10px] text-red-200/90" aria-live="polite">{error}</p>}
+          {error && <p className="mr-auto text-[11px] text-red-300/90" aria-live="polite">{error}</p>}
           <button
             type="button"
             onClick={cancel}
-            className="h-7 rounded-lg px-3 text-[11px] text-text-dim hover:bg-white/[0.06] hover:text-text smooth"
+            className="h-7 rounded-lg px-3 text-[12px] text-white/50 hover:bg-white/[0.06] hover:text-text smooth"
           >
             取消
           </button>
           <button
             type="button"
             onClick={() => void confirm()}
-            className="h-7 rounded-lg bg-amber-200/90 px-3.5 text-[11px] font-semibold text-[#3a2a0c] hover:bg-amber-200 smooth"
+            className="h-7 rounded-lg bg-amber-200/90 px-3.5 text-[12px] font-semibold text-[#2a1e07] hover:bg-amber-200 smooth"
           >
             确认
           </button>

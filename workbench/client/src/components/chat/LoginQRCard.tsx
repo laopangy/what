@@ -67,7 +67,7 @@ export default function LoginQRCard({ qrCodeUrl, message }: Props) {
   }
 
   return (
-    <div className="my-3 p-5 rounded-xl bg-surface-raised/55 border border-accent/20 shadow-[0_12px_28px_rgb(0_0_0_/_0.2)]">
+    <div className="my-3 p-5 rounded-2xl bg-surface/90 border border-border/70 shadow-[0_12px_28px_rgb(0_0_0_/_0.24)]">
       <div className="flex items-center gap-2.5 mb-4">
         <div className="w-7 h-7 rounded-lg bg-accent/15 border border-accent/20 flex items-center justify-center">
           <QrCode className="w-3.5 h-3.5 text-accent-dim" />
