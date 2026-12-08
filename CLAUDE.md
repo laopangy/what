@@ -126,7 +126,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -File .\setup.ps1 -ForceS
 - 播放页为底部进度与控制栏预留独立空间；歌词可视区限制为 46vh/最大 400px，取消整体向下偏移，首尾定位留白按歌词容器自身高度计算，不会压到进度条
 - 网易云与 QQ 的歌单、收藏、每日推荐、搜索结果和榜单点歌时会保留所选歌曲之后的列表上下文，当前歌曲结束后自动续播下一首
 - Electron 无边框窗口始终显示自绘的最小化、最大化和关闭按钮；所有嵌入 webview 从顶栏下方开始布局，避免其覆盖 56px 窗口控制点击区。关闭按钮、Alt+F4 和托盘“退出”会真正退出应用：依次通过 Music API、专用 named pipe 和临时 PID 记录关闭本应用创建的 mpv，再清理 Tools、Fitness、Music、Workbench 的前后端监听进程；PID 兜底只结束关联播放器及其子进程，不按进程名误杀其他 mpv；最小化按钮仍只最小化，不停止音乐
-- 开发启动时 Electron 立即打开 `electron/loading.html`，先自检 Node、端口、数据目录与加密仓库，再等待 `3000–3004` 后端与 `5173–5177` 前端真正就绪，最后在页面载入和首次渲染完成后才显示 100%；失败可重新检查、打开安装器或退出，日志写入 `%TEMP%\what-startup.log`
+- 开发启动时 Electron 立即打开 `electron/loading.html`，先自检 Node、端口、数据目录与加密仓库，再等待 `3000–3004` 后端与 `5173–5177` 前端真正就绪，最后在页面载入和首次渲染完成后才显示 100%；失败可重新检查、打开安装器或退出，日志写入 `%TEMP%\what-startup.log`；外壳与模块 webview 禁用浏览器式历史回退，进入工作台后清空启动页历史，误回启动页会自动重新载入，就绪时另有“进入工作台”按钮兜底
 - “账号与服务”作为统一应用设置页，展示应用名称、版本和模块信息，集中管理音乐账号、AI 与高德地图服务。高德配置复用 Outdoor 加密仓库，保存后刷新户外页面生效；肌肉大与户外不提供密钥录入表单。
 - DeepSeek API Key 统一在“账号与服务设置”中配置，密钥只写入本机且不会回显
 - `.env` 格式可参考 `Music/server/.env.example` 和 `workbench/server/.env.example`

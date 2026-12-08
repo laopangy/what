@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld("startupAPI", {
     return () => ipcRenderer.removeListener("startup:log-path", listener);
   },
   retry: () => ipcRenderer.send("startup:retry"),
+  enterApp: () => ipcRenderer.send("startup:enter-app"),
   openInstaller: () => ipcRenderer.send("startup:open-installer"),
   quit: () => ipcRenderer.send("startup:quit"),
 });

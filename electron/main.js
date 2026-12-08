@@ -51,6 +51,18 @@ ipcMain.on("window:close", (event) => {
   void requestQuit();
 });
 
+// 外壳与模块 webview 都不做浏览器历史回退：Alt+← / 鼠标侧键回退会击穿到启动页或空白页
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("before-input-event", (event, input) => {
+    if (input.alt && (input.key === "ArrowLeft" || input.key === "ArrowRight")) event.preventDefault();
+  });
+  const clearHistory = () => {
+    if (!contents.isDestroyed()) contents.navigationHistory.clear();
+  };
+  contents.on("did-finish-load", clearHistory);
+  if (contents.getType() === "webview") contents.on("did-navigate-in-page", clearHistory);
+});
+
 // ── Tray Icon PNG ────────────────────────────────────────────────────────────
 function createPNG(size, r, g, b) {
   const rawRows = [];
@@ -129,6 +141,11 @@ ipcMain.on("startup:retry", (event) => {
   if (!isMainWindowEvent(event) || !startupController) return;
   void startupController.retry();
 });
+ipcMain.on("startup:enter-app", (event) => {
+  if (!isMainWindowEvent(event) || !startupController) return;
+  if (!["renderer", "ui", "ready"].includes(startupController.stage)) return;
+  void loadWorkbenchApp();
+});
 ipcMain.on("startup:open-installer", (event) => {
   if (!isMainWindowEvent(event)) return;
   openEnvironmentInstaller();
@@ -165,6 +182,7 @@ async function loadWorkbenchApp() {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       await mainWindow.loadURL(url);
+      mainWindow.webContents.navigationHistory.clear();
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -394,7 +412,7 @@ async function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1280, height: 800, minWidth: 900, minHeight: 600,
     title: "阿潘阿潘潘的工具栈", icon,
-    backgroundColor: "#0b0b08",
+    backgroundColor: "#1c1c1e",
     frame: false,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, webviewTag: true },
     show: false,
@@ -430,6 +448,15 @@ async function createMainWindow() {
       event.preventDefault();
       requestQuit();
     }
+  });
+
+  // 应用外壳不应具备浏览器式的历史回退：否则 Alt+← / 鼠标侧键会退回 loading.html 并停在 100%
+  mainWindow.on("app-command", (event, command) => {
+    if (command === "browser-backward" || command === "browser-forward") event.preventDefault();
+  });
+  mainWindow.webContents.on("did-navigate", (_event, url) => {
+    if (currentPage !== "app" || url.startsWith(`http://localhost:${WORKBENCH_CLIENT_PORT}`)) return;
+    void loadWorkbenchApp();
   });
 
   // Open external links in browser
