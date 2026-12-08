@@ -1123,13 +1123,17 @@ what/
 ├── .npmrc                # Electron 国内镜像
 ├── .gitignore            # 忽略 dist/ out/
 ├── electron/             # Electron 主进程
-│   ├── main.js           #  主进程：窗口、托盘、音乐 API 调用
-│   └── preload.js        #  预加载：contextBridge（isElectron, platform）
+│   ├── main.js           #  主进程：窗口、托盘、启动编排、音乐 API 调用
+│   ├── preload.js        #  预加载：contextBridge（窗口控制、启动进度）
+│   ├── loading.html      #  启动页：真实进度、环境自检、失败重试
+│   └── startup/
+│       ├── preflight.js  #  运行环境自检（Node / 端口 / 数据目录 / 可选工具）
+│       └── orchestrator.js # 加权里程碑进度 + 5 个后端与 5 个前端探活
 ├── setup.ps1             # 图形化环境检测、可选安装、进度日志与启动
 ├── start.bat             # 打开图形安装器（保留可见终端入口）
 ├── start.vbs             # 打开图形安装器（隐藏 PowerShell 控制台）
 ├── scripts/
-│   └── clean-ports.js    # 🆕 启动前清理端口占用 + mpv 进程
+│   └── clean-ports.js    # 启动前清理端口占用 + 本应用遗留的 mpv 进程
 ├── Music/                # 不变
 ├── Workbench/            # 不变
 └── ...
@@ -1139,7 +1143,7 @@ what/
 
 | 命令 | 说明 |
 |------|------|
-| `npm run dev` | 一键启动：①清理端口 → ② Tools + Music + Workbench 并发启动 → ③ Electron |
+| `npm run dev` | 一键启动：①清理端口 → ② 五个模块并发启动 + Electron 立即打开启动页 → ③ 自检并等待服务就绪后进入工作台 |
 | `npm run dev:electron` | 仅启动 Electron（需服务已运行） |
 | `npm run dev:web` | 仅启动 Tools + Music + Workbench（无 Electron） |
 | `npm run login` | 🆕 执行扫码登录脚本，自动保存 Cookie 到 .env |
@@ -1183,7 +1187,12 @@ what/
 **窗口管理**：
 - 主窗口（1280×800）：加载 Workbench（`localhost:5174` 开发 / `dist/index.html` 生产）
 - 使用无边框窗口和工作台自定义深色标题栏；支持拖动、双击最大化/还原，并提供定制的最小化、最大化和关闭按钮
-- 开发模式显示加载动画（带进度条和状态文字），自动重试连接（20次，每次1.5s）
+- 开发模式先显示 `electron/loading.html` 启动页，再按真实里程碑切换到工作台，不再使用定时递增的假进度，也不会在服务未就绪时显示 100%
+- 启动进度权重：环境自检 8%（Node、端口、数据目录、加密仓库、可选工具与 `.env`）+ 5 个后端 40% + 5 个前端 30% + 工作台页面载入 10% + 界面首次渲染 12%
+- `electron/startup/preflight.js` 在运行时检查 Node ≥ 22、端口占用、`data` 可写与 `what.vault` 可读；端口被已有服务占用时直接复用，被其他进程占用只提示，不再在启动中途杀进程
+- `electron/startup/orchestrator.js` 逐个探测 `3000–3004/api/health` 与 `5173–5177/`（前端走 `localhost`，兼容 Vite 只监听 `::1`），超时 60 秒后展示失败项与“重新检查并启动”
+- 启动页显示百分比、当前阶段、环境与服务清单、已用时间和最近日志；失败时可重新检查、打开环境安装器或退出；日志写入 `%TEMP%\what-startup.log`
+- 工作台在根组件挂载完成后通过 `renderer:ready` 上报首次渲染，启动页随后淡出；刷新页面不会重复触发启动进度
 - 最小化按钮只最小化窗口，应用及音乐继续运行
 - 关闭按钮、Alt+F4 和托盘“退出”均执行完整退出：先停止并关闭应用专用 mpv，再关闭所有项目服务，最后退出 Electron
 
@@ -1197,7 +1206,7 @@ what/
 **关联进程清理**：
 - 退出时先调用 `/api/playback/shutdown`，Music server 通过专用 named pipe 向 mpv 发送 `quit`
 - Electron 同时直接尝试该 named pipe，覆盖 Music server 已异常退出但 mpv 仍残留的情况，不按进程名误杀用户自行启动的其他播放器
-- 随后只清理项目固定端口 `3000–3003`、`5173–5176` 的监听进程及其子进程，覆盖开发和生产启动方式
+- 随后只清理项目固定端口 `3000–3004`、`5173–5177` 的监听进程及其子进程，覆盖开发和生产启动方式
 - Music server 收到 `SIGINT` / `SIGTERM` 时也会主动关闭 mpv 并停止 HTTP 服务
 - 清理完成后才执行最终 `app.quit()`；重复退出请求复用同一清理流程
 
@@ -1353,9 +1362,9 @@ Outdoor API：
 - 浏览器不对 WebSocket 执行 CORS，Music 在握手时按同一白名单校验 Origin
 
 **启动时端口清理**：
-- `scripts/clean-ports.js` 在 `npm run dev` 前执行
-- 清理端口 3000, 3001, 5173, 5174 上的 LISTENING 进程
-- 同时清理残留的 mpv.com / mpv.exe 进程
+- `scripts/clean-ports.js` 在 `npm run dev` 前执行，单次快照读取全部 LISTENING 端口并并行结束占用进程
+- 清理端口 3000–3004、5173–5177 上的 LISTENING 进程
+- 只按临时 PID 记录关闭本应用创建的 mpv 进程，不再按进程名误杀用户自行启动的播放器
 
 ---
 
@@ -1570,3 +1579,4 @@ Outdoor API：
 | 2026-10-13 | Qoder | Tools/Fitness/Music 网络访问 | 后端只监听 127.0.0.1；跨域白名单限定本机 5173–5177 前端与打包版 Electron（file://），其他来源（含 null）返回 403，不带 Origin 的请求不受影响；Music WebSocket 握手校验来源；移除未生效的 CORS_ORIGIN 配置 | `Tools/server/src/config.ts`, `index.ts`, `Fitness/server/src/config.ts`, `index.ts`, `Music/server/src/config.ts`, `index.ts`, `services/wsManager.ts`, `Music/server/.env.example`, `setup.ps1`, `CLAUDE.md`, `PROJECT.md` |
 | 2026-10-27 | Qoder | Tools/桌面灵宠 | 新增灵宠中心、六宠目录与首只完整小猫；使用 48 帧透明图集、Canvas 动画、有限状态机和自主行为，支持点击、双击、悬停、拖拽、右键菜单、气泡、轻量养成、跨路由常驻与 SSE 配置同步；设置、位置和养成数据加密写入 what.vault，自定义图片和 AI 图像生成明确标为待接入 | `Tools/client/src/components/pet/*`, `Tools/server/src/routes/pet.ts`, `services/pet*.ts`, `types/pet.ts`, `assets/pets/*`, `workbench/client/src/components/pet/*`, `stores/petStore.ts`, `api/petApi.ts`, `types/pet.ts`, `WorkbenchLayout.tsx`, `chatService.ts`, `CLAUDE.md`, `PROJECT.md` |
 | 2026-10-27 | Qoder | Tools/桌面灵宠完整能力 | 开放六只独立 Sprite 灵宠；新增静态图片裁剪与去背景、GIF/WebP、Sprite Sheet 和 PNG 序列自定义灵宠，完整资源加密保存且按需读取；接通真实 DeepSeek 文本对话并明确保持图像生成未接通；新增音乐、定时任务和 AI 生命周期联动，以及自定义资源边界校验、服务测试和浏览器验收 | `Tools/client/src/components/pet/*`, `Tools/client/src/api/petApi.ts`, `Tools/server/src/routes/pet.ts`, `services/pet*.ts`, `services/scheduler.ts`, `types/pet.ts`, `assets/pets/*`, `workbench/client/src/components/pet/*`, `api/petApi.ts`, `stores/chatStore.ts`, `hooks/useChat.ts`, `types/pet.ts`, `CLAUDE.md`, `PROJECT.md` |
+| 2026-12-08 | Qoder | 根目录/Electron 启动 | 重构启动流程：Electron 立即显示启动页，运行时自检 Node、端口、数据目录与加密仓库，再按 5 个后端、5 个前端、页面载入和首次渲染的真实里程碑推进进度，只有界面就绪才显示 100%；新增失败重试、环境安装器入口与 `%TEMP%\what-startup.log`；`npm run dev` 不再等待 5174，`predev` 移除阻塞式同步检查；密码页改为轮询三个数据服务并显示就绪数量 | `electron/main.js`, `electron/preload.js`, `electron/loading.html`, `electron/startup/preflight.js`, `electron/startup/orchestrator.js`, `scripts/clean-ports.js`, `package.json`, `workbench/client/src/App.tsx`, `electron.d.ts`, `components/layout/StartupSplash.tsx`, `components/chat/PasswordGate.tsx`, `CLAUDE.md`, `PROJECT.md` |

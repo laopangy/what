@@ -1,11 +1,12 @@
 const { app, BrowserWindow, Tray, Menu, nativeImage, dialog, ipcMain } = require("electron");
-const { execFile } = require("child_process");
+const { execFile, spawn } = require("child_process");
 const path = require("path");
 const http = require("http");
 const net = require("net");
 const fs = require("fs");
 const os = require("os");
 const zlib = require("zlib");
+const { StartupController } = require("./startup/orchestrator");
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const MUSIC_PORT = 3001;
@@ -14,6 +15,7 @@ const WORKBENCH_PORT = 3000;
 const WORKBENCH_CLIENT_PORT = 5174;
 const SERVICE_PORTS = [3000, 3001, 3002, 3003, 3004, 5173, 5174, 5175, 5176, 5177];
 const MPV_PID_FILE = path.join(os.tmpdir(), "what-music-mpv.pid");
+const STARTUP_LOG_FILE = path.join(os.tmpdir(), "what-startup.log");
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const VAULT_RELATIVE_PATH = "data/what.vault";
 
@@ -26,6 +28,10 @@ let cleanupComplete = false;
 let shutdownPromise = null;
 let quitCheckPromise = null;
 let ownsInstanceLock = true;
+let startupController = null;
+let currentPage = "none";
+let rendererFallbackTimer = null;
+let vaultReminderShown = false;
 
 function isMainWindowEvent(event) {
   return mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
@@ -69,31 +75,107 @@ function createPNG(size, r, g, b) {
   return nativeImage.createFromPath(iconPath);
 }
 
-// ── Loading HTML ─────────────────────────────────────────────────────────────
-function getLoadingHTML(status) {
-  return `data:text/html,${encodeURIComponent(
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-    *{margin:0;padding:0;box-sizing:border-box}
-    body{display:flex;flex-direction:column;align-items:center;justify-content:center;
-    height:100vh;background:#0b1120;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;gap:24px}
-    .logo{font-size:48px;animation:bounce 1s ease-in-out infinite}
-    @keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
-    .spinner{width:44px;height:44px;border:3px solid #1e293b;border-top-color:#6366f1;border-radius:50%;animation:spin 0.8s linear infinite}
-    @keyframes spin{to{transform:rotate(360deg)}}
-    h1{font-size:20px;font-weight:600;background:linear-gradient(135deg,#e2e8f0,#a5b4fc,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-    .status{font-size:13px;color:#64748b}
-    .dots::after{content:"";animation:dots 1.5s steps(4) infinite}
-    @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
-    .progress{width:200px;height:2px;background:#1e293b;border-radius:1px;overflow:hidden;margin-top:8px}
-    .progress-bar{height:100%;background:linear-gradient(90deg,#6366f1,#818cf8);border-radius:1px;width:${Math.min(status || 10, 95)}% ;transition:width 0.5s ease}
-    </style></head><body>
-    <div class="logo">⚡</div>
-    <h1>阿潘阿潘潘的工具栈</h1>
-    <div class="spinner"></div>
-    <p class="status">${status < 80 ? "正在启动服务" : "即将完成"}<span class="dots"></span></p>
-    <div class="progress"><div class="progress-bar"></div></div>
-    </body></html>`
-  )}`;
+// ── Startup orchestration ────────────────────────────────────────────────────
+function resetStartupLog() {
+  try {
+    fs.writeFileSync(STARTUP_LOG_FILE, `[${new Date().toISOString()}] 启动日志\n`, "utf8");
+  } catch {
+    // Temp directory unavailable: progress still works without the log file.
+  }
+}
+
+function appendStartupLog(line) {
+  try {
+    fs.appendFileSync(STARTUP_LOG_FILE, `${line}\n`, "utf8");
+  } catch {
+    // ignore write failures
+  }
+}
+
+function startupSnapshot() {
+  return startupController ? { ...startupController.snapshot(), logPath: STARTUP_LOG_FILE } : null;
+}
+
+function sendStartupState() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  const state = startupSnapshot();
+  if (state) mainWindow.webContents.send("startup:progress", state);
+}
+
+function openEnvironmentInstaller() {
+  const script = path.join(PROJECT_ROOT, "setup.ps1");
+  if (!fs.existsSync(script)) return;
+  try {
+    spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], {
+      cwd: PROJECT_ROOT,
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+  } catch {
+    // Fall back to start.bat if PowerShell is unavailable.
+  }
+}
+
+function markRendererReady(fallback = false) {
+  if (rendererFallbackTimer) {
+    clearTimeout(rendererFallbackTimer);
+    rendererFallbackTimer = null;
+  }
+  startupController?.markRendererReady(fallback);
+}
+
+ipcMain.handle("startup:get-state", (event) => (isMainWindowEvent(event) ? startupSnapshot() : null));
+ipcMain.on("startup:retry", (event) => {
+  if (!isMainWindowEvent(event) || !startupController) return;
+  void startupController.retry();
+});
+ipcMain.on("startup:open-installer", (event) => {
+  if (!isMainWindowEvent(event)) return;
+  openEnvironmentInstaller();
+});
+ipcMain.on("startup:quit", (event) => {
+  if (!isMainWindowEvent(event)) return;
+  void requestQuit();
+});
+ipcMain.on("renderer:ready", (event) => {
+  if (!isMainWindowEvent(event)) return;
+  markRendererReady();
+});
+
+function createStartupController() {
+  resetStartupLog();
+  startupController = new StartupController({
+    projectRoot: PROJECT_ROOT,
+    onProgress: (state) => {
+      if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+      mainWindow.webContents.send("startup:progress", { ...state, logPath: STARTUP_LOG_FILE });
+    },
+    onLog: (line) => appendStartupLog(line),
+    onServicesReady: () => {
+      void loadWorkbenchApp();
+    },
+  });
+}
+
+async function loadWorkbenchApp() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  currentPage = "app";
+  const url = `http://localhost:${WORKBENCH_CLIENT_PORT}`;
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await mainWindow.loadURL(url);
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      appendStartupLog(`载入工作台失败（第 ${attempt} 次）：${message}`);
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+  }
+
+  currentPage = "loading";
+  await mainWindow.loadFile(path.join(__dirname, "loading.html"));
+  startupController?.fail("工作台界面载入失败，请检查 5174 端口是否被占用或拦截");
 }
 
 // ── HTTP helpers for music API ───────────────────────────────────────────────
@@ -321,23 +403,27 @@ async function createMainWindow() {
   // Show window when ready (prevents white flash)
   mainWindow.once("ready-to-show", () => mainWindow.show());
 
-  if (isDev) {
-    // Show loading page with progressive status
-    for (let pct = 0; pct <= 90; pct += 15) {
-      mainWindow.loadURL(getLoadingHTML(pct));
-      await sleep(400);
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (currentPage === "loading") {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("startup:log-path", STARTUP_LOG_FILE);
+        sendStartupState();
+      }
+      return;
     }
 
-    // Try to connect
-    const ok = await retryLoad(mainWindow, `http://localhost:${WORKBENCH_CLIENT_PORT}`, 20, 1500);
-    if (!ok) {
-      mainWindow.loadURL(`data:text/html,${encodeURIComponent(
-        "<!DOCTYPE html><html><head><meta charset=utf-8><style>body{display:flex;align-items:center;justify-content:center;height:100vh;background:#0b1120;color:#ef4444;font-family:sans-serif;flex-direction:column;gap:16px}</style></head><body><h2>⚠ 无法连接到开发服务器</h2><p>请先运行 <code style=background:#1e293b;padding:2px 8px;border-radius:4px;color:#a5b4fc>npm run dev</code> 然后重新打开</p></body></html>"
-      )}`);
+    if (currentPage !== "app" || !startupController) return;
+    if (startupController.stage === "renderer") {
+      startupController.markAppLoaded();
+      if (rendererFallbackTimer) clearTimeout(rendererFallbackTimer);
+      rendererFallbackTimer = setTimeout(() => markRendererReady(true), 8000);
     }
-  } else {
-    mainWindow.loadFile(path.join(__dirname, "..", "workbench", "client", "dist", "index.html"));
-  }
+    sendStartupState();
+    if (!vaultReminderShown) {
+      vaultReminderShown = true;
+      void showVaultStartupReminder();
+    }
+  });
 
   mainWindow.on("close", (event) => {
     if (!cleanupComplete) {
@@ -351,17 +437,16 @@ async function createMainWindow() {
     require("electron").shell.openExternal(url);
     return { action: "deny" };
   });
-}
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
-
-async function retryLoad(win, url, maxRetries, delayMs) {
-  for (let i = 0; i < maxRetries; i++) {
-    try { await win.loadURL(url); return true; }
-    catch { if (i < maxRetries - 1) await sleep(delayMs); }
+  if (isDev) {
+    createStartupController();
+    currentPage = "loading";
+    await mainWindow.loadFile(path.join(__dirname, "loading.html"));
+    void startupController.start();
+  } else {
+    currentPage = "app";
+    await mainWindow.loadFile(path.join(__dirname, "..", "workbench", "client", "dist", "index.html"));
   }
-  return false;
 }
 
 // ── App Lifecycle ────────────────────────────────────────────────────────────
@@ -371,7 +456,6 @@ app.whenReady().then(async () => {
 
   createTray();
   await createMainWindow();
-  await showVaultStartupReminder();
 });
 
 app.on("before-quit", (event) => {

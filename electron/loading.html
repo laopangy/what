@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>工具栈 · 正在启动</title>
+  <style>
+    :root {
+      --bg: #0b0b08;
+      --surface: #15140e;
+      --surface-2: #211f15;
+      --border: rgba(238, 230, 204, 0.12);
+      --text: #eee6cc;
+      --muted: #9c947b;
+      --accent: #d99a16;
+      --accent-light: #f0c451;
+      --ok: #7f8750;
+      --warn: #d99a16;
+      --error: #a4514d;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
+    body {
+      display: flex; align-items: center; justify-content: center;
+      background:
+        radial-gradient(1000px 600px at 50% -10%, rgba(217, 154, 22, 0.10), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-user-select: none; user-select: none;
+      -webkit-app-region: drag;
+      padding: 28px;
+    }
+    .panel {
+      width: min(760px, 100%);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: linear-gradient(180deg, rgba(33, 31, 21, 0.92), rgba(21, 20, 14, 0.96));
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45), inset 0 1px rgba(255, 255, 255, 0.04);
+      padding: 30px 34px 24px;
+    }
+    .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark {
+      width: 38px; height: 38px; border-radius: 11px;
+      display: grid; place-items: center;
+      background: rgba(217, 154, 22, 0.14);
+      border: 1px solid rgba(217, 154, 22, 0.34);
+      color: var(--accent-light); font-size: 17px; font-weight: 700;
+    }
+    h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.01em; }
+    .sub { margin-top: 3px; font-size: 11px; color: var(--muted); letter-spacing: 0.06em; }
+    .percent { text-align: right; }
+    .percent strong { font-size: 30px; font-weight: 600; color: var(--accent-light); font-variant-numeric: tabular-nums; }
+    .percent span { font-size: 12px; color: var(--muted); margin-left: 2px; }
+
+    .track { margin-top: 22px; height: 5px; border-radius: 999px; background: rgba(238, 230, 204, 0.08); overflow: hidden; }
+    .bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #a8730c, var(--accent), var(--accent-light));
+      border-radius: 999px;
+      transition: width 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+      box-shadow: 0 0 18px rgba(217, 154, 22, 0.35);
+    }
+    .stage { margin-top: 20px; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+    .stage-text strong { font-size: 13px; font-weight: 600; }
+    .stage-text p { margin-top: 4px; font-size: 11px; color: var(--muted); }
+    .elapsed { font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+    .columns { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .column h2 {
+      font-size: 10px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 9px;
+    }
+    .list { display: grid; gap: 6px; }
+    .row {
+      display: flex; align-items: center; gap: 9px;
+      padding: 7px 9px; border-radius: 8px;
+      border: 1px solid transparent;
+      font-size: 11px; color: var(--muted);
+    }
+    .row .dot {
+      width: 16px; height: 16px; border-radius: 50%;
+      display: grid; place-items: center; flex: none;
+      font-size: 9px; border: 1px solid var(--border); color: var(--muted);
+    }
+    .row .label { color: var(--text); }
+    .row .detail { margin-left: auto; font-size: 10px; color: var(--muted); text-align: right; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row.ok { background: rgba(127, 135, 80, 0.07); border-color: rgba(127, 135, 80, 0.18); }
+    .row.ok .dot { border-color: rgba(127, 135, 80, 0.55); color: #b7c08a; }
+    .row.warn { background: rgba(217, 154, 22, 0.07); border-color: rgba(217, 154, 22, 0.20); }
+    .row.warn .dot { border-color: rgba(217, 154, 22, 0.55); color: var(--accent-light); }
+    .row.error { background: rgba(164, 81, 77, 0.09); border-color: rgba(164, 81, 77, 0.28); }
+    .row.error .dot { border-color: rgba(164, 81, 77, 0.6); color: #e3a19d; }
+    .row.running .dot { border-color: rgba(217, 154, 22, 0.6); color: var(--accent-light); animation: pulse 1.1s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+    .error-panel {
+      display: none; margin-top: 20px; padding: 14px 16px; border-radius: 10px;
+      border: 1px solid rgba(164, 81, 77, 0.35); background: rgba(164, 81, 77, 0.08);
+    }
+    .error-panel.show { display: block; }
+    .error-panel h3 { font-size: 12px; color: #e3a19d; font-weight: 600; }
+    .error-panel ul { margin: 8px 0 0 16px; font-size: 11px; color: var(--muted); line-height: 1.7; }
+    .actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      -webkit-app-region: no-drag;
+      border: 1px solid var(--border); border-radius: 8px;
+      background: var(--surface-2); color: var(--text);
+      font-size: 11px; padding: 7px 13px; cursor: pointer;
+      transition: border-color 160ms ease, background 160ms ease;
+    }
+    button:hover { border-color: rgba(217, 154, 22, 0.45); background: rgba(217, 154, 22, 0.08); }
+    button.primary { background: rgba(217, 154, 22, 0.16); border-color: rgba(217, 154, 22, 0.42); color: var(--accent-light); }
+
+    .foot { margin-top: 18px; display: flex; justify-content: space-between; gap: 14px; font-size: 10px; color: rgba(156, 148, 123, 0.75); }
+    .foot code { font-family: Consolas, monospace; color: rgba(238, 230, 204, 0.55); }
+    .logs { margin-top: 10px; max-height: 54px; overflow: hidden; font-size: 10px; line-height: 1.7; color: rgba(156, 148, 123, 0.65); font-family: Consolas, monospace; }
+    @media (max-width: 640px) {
+      .panel { padding: 22px 20px 18px; }
+      .columns { grid-template-columns: 1fr; gap: 12px; }
+      .percent strong { font-size: 24px; }
+    }
+    .window-controls { position: fixed; top: 10px; right: 10px; z-index: 10; display: flex; gap: 6px; -webkit-app-region: no-drag; }
+    .window-controls button { width: 28px; height: 24px; padding: 0; display: grid; place-items: center; border-color: transparent; background: transparent; color: var(--muted); font-size: 13px; }
+    .window-controls button:hover { background: rgba(238, 230, 204, 0.08); border-color: var(--border); }
+    .window-controls button.close:hover { background: rgba(164, 81, 77, 0.18); border-color: rgba(164, 81, 77, 0.4); color: #e3a19d; }
+  </style>
+</head>
+<body>
+  <div class="window-controls">
+    <button id="win-min" title="最小化">–</button>
+    <button id="win-close" class="close" title="退出">×</button>
+  </div>
+  <main class="panel">
+    <header class="head">
+      <div class="brand">
+        <div class="mark">潘</div>
+        <div>
+          <h1>阿潘阿潘潘的工具栈</h1>
+          <p class="sub">WHAT · 本地工作台</p>
+        </div>
+      </div>
+      <div class="percent"><strong id="percent">0</strong><span>%</span></div>
+    </header>
+
+    <div class="track"><div class="bar" id="bar"></div></div>
+
+    <section class="stage">
+      <div class="stage-text">
+        <strong id="stage-title">检查运行环境</strong>
+        <p id="stage-detail">Node.js / 服务端口 / 数据目录</p>
+      </div>
+      <div class="elapsed" id="elapsed">0.0s</div>
+    </section>
+
+    <section class="columns">
+      <div class="column">
+        <h2>运行环境</h2>
+        <div class="list" id="environment"></div>
+      </div>
+      <div class="column">
+        <h2>服务与界面</h2>
+        <div class="list" id="services"></div>
+      </div>
+    </section>
+
+    <section class="error-panel" id="error-panel">
+      <h3 id="error-title">启动失败</h3>
+      <ul id="error-items"></ul>
+      <div class="actions">
+        <button class="primary" id="retry">重新检查并启动</button>
+        <button id="installer">打开环境安装器</button>
+        <button id="quit">退出</button>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span id="hint">服务全部就绪后才会进入工作台，不会提前显示 100%</span>
+      <code id="log-path"></code>
+    </footer>
+    <div class="logs" id="logs"></div>
+  </main>
+
+  <script>
+    const api = window.startupAPI;
+    const ui = {
+      percent: document.getElementById("percent"),
+      bar: document.getElementById("bar"),
+      stageTitle: document.getElementById("stage-title"),
+      stageDetail: document.getElementById("stage-detail"),
+      elapsed: document.getElementById("elapsed"),
+      environment: document.getElementById("environment"),
+      services: document.getElementById("services"),
+      errorPanel: document.getElementById("error-panel"),
+      errorTitle: document.getElementById("error-title"),
+      errorItems: document.getElementById("error-items"),
+      logs: document.getElementById("logs"),
+      hint: document.getElementById("hint"),
+    };
+
+    const ICONS = { ok: "✓", warn: "!", error: "×", running: "·", pending: "·" };
+
+    function row(item) {
+      const status = item.status || "pending";
+      return `<div class="row ${status}">
+        <span class="dot">${ICONS[status] || "·"}</span>
+        <span class="label">${escapeHtml(item.label)}</span>
+        <span class="detail" title="${escapeHtml(item.detail || "")}">${escapeHtml(item.detail || "")}</span>
+      </div>`;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      })[char]);
+    }
+
+    function render(state) {
+      if (!state) return;
+      const percent = Math.max(0, Math.min(100, state.percent || 0));
+      ui.percent.textContent = String(percent);
+      ui.bar.style.width = percent + "%";
+      ui.stageTitle.textContent = state.title || "正在启动";
+      ui.stageDetail.textContent = state.detail || "";
+      ui.elapsed.textContent = ((state.elapsedMs || 0) / 1000).toFixed(1) + "s";
+      ui.environment.innerHTML = (state.environment || []).map(row).join("");
+      ui.services.innerHTML = (state.services || []).map(row).join("");
+
+      if (state.error) {
+        ui.errorPanel.classList.add("show");
+        ui.errorTitle.textContent = state.error.message || "启动失败";
+        ui.errorItems.innerHTML = (state.error.items || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+        ui.hint.textContent = "修复后点击重新检查；进度不会在服务未就绪时跳到 100%";
+      } else {
+        ui.errorPanel.classList.remove("show");
+      }
+
+      if (state.stage === "ready") {
+        ui.hint.textContent = "准备完成，正在进入工作台";
+      }
+      ui.logs.textContent = (state.logs || []).join("\n");
+    }
+
+    document.getElementById("retry").addEventListener("click", () => {
+      ui.errorPanel.classList.remove("show");
+      api && api.retry();
+    });
+    document.getElementById("installer").addEventListener("click", () => api && api.openInstaller());
+    document.getElementById("quit").addEventListener("click", () => api && api.quit());
+    document.getElementById("win-min").addEventListener("click", () => window.electronAPI && window.electronAPI.minimizeWindow());
+    document.getElementById("win-close").addEventListener("click", () => {
+      if (window.electronAPI) window.electronAPI.closeWindow();
+      else if (api) api.quit();
+    });
+
+    if (api) {
+      api.getState().then((state) => {
+        render(state);
+        if (state && state.logPath) document.getElementById("log-path").textContent = state.logPath;
+      });
+      api.onProgress(render);
+      api.onLogPath((path) => { document.getElementById("log-path").textContent = path; });
+    } else {
+      ui.stageTitle.textContent = "请通过桌面客户端启动";
+      ui.stageDetail.textContent = "直接打开此页面无法读取启动状态";
+    }
+  </script>
+</body>
+</html>

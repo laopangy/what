@@ -3,25 +3,68 @@ import { ArrowRight, Database, Eye, EyeOff, Fingerprint, FolderLock, KeyRound, L
 import WindowTitleBar from "../layout/WindowTitleBar";
 
 const STORAGE_SERVICES = ["http://localhost:3002", "http://localhost:3003", "http://localhost:3004"];
-const readStorageStates = () => Promise.all(STORAGE_SERVICES.map(async (base) => {
-  const response = await fetch(`${base}/api/health`);
+const HEALTH_TIMEOUT_MS = 2500;
+const SERVICE_WAIT_ATTEMPTS = 30;
+const SERVICE_WAIT_INTERVAL_MS = 600;
+
+type StorageState = { unlocked?: boolean };
+
+const fetchStorageState = async (base: string): Promise<StorageState> => {
+  const response = await fetch(`${base}/api/health`, { cache: "no-store", signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
   if (!response.ok) throw new Error("数据服务健康检查失败");
-  return response.json() as Promise<{ unlocked?: boolean }>;
+  return response.json() as Promise<StorageState>;
+};
+
+const readStorageStates = () => Promise.all(STORAGE_SERVICES.map(fetchStorageState));
+
+const probeStorageStates = () => Promise.all(STORAGE_SERVICES.map(async (base): Promise<StorageState | null> => {
+  try {
+    return await fetchStorageState(base);
+  } catch {
+    return null;
+  }
 }));
 
 export default function PasswordGate({ children }: { children: ReactNode }) {
   const [authed, setAuthed] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [readyCount, setReadyCount] = useState(0);
   const [unlocking, setUnlocking] = useState(false);
   const [pwd, setPwd] = useState("");
   const [error, setError] = useState("");
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    readStorageStates()
-      .then((states) => setAuthed(states.every((state) => state.unlocked === true)))
-      .catch(() => setError("数据服务尚未就绪，请稍后重试"))
-      .finally(() => setChecking(false));
+    let cancelled = false;
+    let attempts = 0;
+    let timer = 0;
+
+    const waitForServices = async () => {
+      const states = await probeStorageStates();
+      if (cancelled) return;
+
+      const ready = states.filter((state) => state !== null).length;
+      setReadyCount(ready);
+      if (ready === STORAGE_SERVICES.length) {
+        setAuthed(states.every((state) => state?.unlocked === true));
+        setChecking(false);
+        return;
+      }
+
+      attempts += 1;
+      if (attempts >= SERVICE_WAIT_ATTEMPTS) {
+        setError("数据服务启动超时，请关闭后重新打开工作台");
+        setChecking(false);
+        return;
+      }
+      timer = window.setTimeout(() => void waitForServices(), SERVICE_WAIT_INTERVAL_MS);
+    };
+
+    void waitForServices();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -78,6 +121,7 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-3 text-xs tracking-wide">
           <LoaderCircle className="w-4 h-4 animate-spin text-accent" />
           正在连接加密数据仓库
+          <span className="text-[10px] tabular-nums text-white/35">{readyCount}/{STORAGE_SERVICES.length}</span>
         </div>
       </main>
     );
