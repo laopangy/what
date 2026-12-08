@@ -103,6 +103,7 @@ Workbench server 只监听 `127.0.0.1`。除 Music 外，AI 助手还通过模�
 - **统一账号与服务设置**：Music 客户端提供网易云/QQ 双二维码登录、退出登录和 DeepSeek API Key 配置；音乐账号 Cookie 与 AI 密钥均只保存在本机且不回显。网易云未登录不再阻塞整个播放器，QQ 搜索和公开歌曲可独立使用。
 - **双音源 Music 主页**：主页顶部可切换网易云与 QQ 音乐并记住选择；网易云保留每日推荐、收藏、歌单和最近播放；QQ 音乐通过当前可用的独立接口读取创建歌单和收藏歌单，歌单可进入详情并播放单曲或全部歌曲；首页同时接入账号“猜你喜欢”歌曲与热歌、流行指数、新歌榜，均可整组或从任意歌曲连续播放。
 - **双音源 AI 风格分析**：风格分析页可切换网易云与 QQ 音乐。QQ 模式读取创建/收藏歌单的完整歌曲形成品味画像，再从登录账号实时“猜你喜欢”候选池排除原歌单歌曲并由 AI 精选推荐；推荐项保留 QQ MID，可单曲或整组直接播放。分析请求使用独立长超时，避免大歌单在 AI 分批分析期间被前端 15 秒通用超时中断。
+- **双源聚合首页与跨源分析**：Music 默认首页改为双源聚合页，同时读取网易云每日推荐/收藏/歌单/历史与 QQ 创建/收藏歌单、“猜你喜欢”，推荐流按歌曲名+主歌手去重后交替排列并标注来源，可直接组成混合音源播放队列；两源歌单在同一墙面展示并可下钻到各自详情页；单源完整主页保留在 `/source/netease` 与 `/source/qq`。风格分析新增“双源聚合”模式，可同时选中两源歌单分析，推荐候选来自网易云每日推荐与 QQ 猜你喜欢的并集，并排除已分析歌单与已收藏歌曲后由 AI 精选。
 - **应用内返回导航**：非首页页面在顶栏显示返回按钮，优先返回上一次应用内操作；直接打开深层链接且没有可返回历史时安全回到 Music 首页。
 - **全局 QQ 音乐视觉系统**：Electron 工作台改为 78px 半透明图标轨道、全局透明导航/搜索栏和一体化窗口控制；Workbench、Music、Tools、Fitness 统一使用灰蓝表面、低对比白色文字和 QQ 绿强调色。Music 作为 webview 嵌入时隐藏内部重复顶栏，全局搜索可直接打开 Music 搜索结果。
 - **QQ 音乐风格播放页**：“正在播放”由网易云与 QQ 音乐共用：同源封面全屏放大模糊作为环境底图，灰蓝雾幕统一不同专辑的明暗；左侧清晰图按原比例装入最大 420px 的正方形区域，不使用 `object-cover` 放大裁切，并置于雾幕上方轻微增强亮度、对比度和饱和度，右/上/下多方向遮罩让高亮主体的四周渐隐融入背景。歌词固定在右半区居中，当前歌词及关键操作使用 QQ 绿，控制栏贴合底边。直接打开页面会立即同步当前播放状态，歌词只滚动自身容器，不带动整页。
@@ -187,7 +188,8 @@ what/                          # 仓库根目录（Electron 入口）
 
 | 路径 | 组件 | 功能 |
 |------|------|------|
-| `/` | `MusicHome` | 智能首页：播放中 → NowPlaying，空闲 → 网易云/QQ 双音源 HomePage |
+| `/` | `MusicHome` | 智能首页：播放中 → NowPlaying，空闲 → 双源聚合 `MergedHome` |
+| `/source/:provider` | `SourceHome` | 单源完整主页下钻（`netease` / `qq`），保留各音源原有仪表盘 |
 | `/now-playing` | `NowPlaying` | 正在播放（封面 + 歌词） |
 | `/search` | `SearchPage` | 网易云/QQ 音源切换；搜索歌曲，网易云另支持歌单/专辑 |
 | `/playlists` | `PlaylistBrowser` | 我的歌单（创建/收藏） |
@@ -197,7 +199,7 @@ what/                          # 仓库根目录（Electron 入口）
 | `/queue` | `QueueView` | 播放队列 |
 | `/settings` | `SettingsPage` | 网易云/QQ 扫码登录、退出登录及 DeepSeek API 设置 |
 
-> **注意**：路由 `/` 移除了 `Navigate` 重定向，改为 `MusicHome` 智能组件。点击 Header 中的"首页"按钮通过 `forceHome` state 强制显示 HomePage。
+> **注意**：路由 `/` 移除了 `Navigate` 重定向，改为 `MusicHome` 智能组件。点击 Header 中的"首页"按钮通过 `forceHome` state 强制显示双源聚合首页。
 
 #### 组件树
 
@@ -210,8 +212,15 @@ App
     │   ├── 搜索按钮（→ /search）
     │   └── 正在播放按钮（→ /now-playing）
     ├── <Routes>（主内容区）
-    │   ├── MusicHome（智能路由：暂停时 HomePage / 播放时 NowPlaying）
-    │   ├── HomePage（仪表盘首页）
+    │   ├── MusicHome（智能路由：空闲时 MergedHome / 播放时 NowPlaying）
+    │   ├── MergedHome（双源聚合首页）
+    │   │   ├── 为你推荐（网易云每日推荐 + QQ 猜你喜欢，去重混排 + 来源标记）
+    │   │   ├── 双源歌单分析入口
+    │   │   ├── 我的歌单（两源合并，下钻各自详情）
+    │   │   ├── 最近播放 / 双源收藏概览
+    │   │   └── 我喜欢的音乐
+    │   ├── SourceHome（单源主页下钻 → HomePage）
+    │   ├── HomePage（单源仪表盘首页）
     │   │   ├── 每日推荐 HeroCard
     │   │   ├── 我喜欢的 HeroCard
     │   │   ├── 我的歌单 PlaylistTile[]
@@ -548,7 +557,7 @@ POST /api/playback/play-song { encryptedId, originalId, name, artist, duration }
 | `/api/qq/home` | GET | 获取 QQ 创建/收藏歌单、“猜你喜欢”、热歌、流行指数、新歌榜及账号状态 |
 | `/api/qq/recommend/songs` | GET | 获取 QQ 登录账号的“猜你喜欢”歌曲 |
 | `/api/qq/playlist/:id` | GET | 获取 QQ 歌单详情及完整歌曲列表 |
-| `/api/analyze/style` | POST | 按 `provider=netease|qq` 分析所选歌单并返回品味画像与可播放推荐歌曲 |
+| `/api/analyze/style` | POST | 按 `playlists: [{provider, id}]` 分析歌单；两源混合时 `provider=mixed`，推荐候选合并网易云每日推荐与 QQ 猜你喜欢，响应含 `sourceCounts`（兼容旧 `playlistIds + provider`） |
 | `/api/playlist/created` | GET | 创建的歌单 |
 | `/api/playlist/collected` | GET | 收藏的歌单 |
 | `/api/playlist/:id` | GET | 歌单详情 |
@@ -1580,3 +1589,4 @@ Outdoor API：
 | 2026-10-27 | Qoder | Tools/桌面灵宠 | 新增灵宠中心、六宠目录与首只完整小猫；使用 48 帧透明图集、Canvas 动画、有限状态机和自主行为，支持点击、双击、悬停、拖拽、右键菜单、气泡、轻量养成、跨路由常驻与 SSE 配置同步；设置、位置和养成数据加密写入 what.vault，自定义图片和 AI 图像生成明确标为待接入 | `Tools/client/src/components/pet/*`, `Tools/server/src/routes/pet.ts`, `services/pet*.ts`, `types/pet.ts`, `assets/pets/*`, `workbench/client/src/components/pet/*`, `stores/petStore.ts`, `api/petApi.ts`, `types/pet.ts`, `WorkbenchLayout.tsx`, `chatService.ts`, `CLAUDE.md`, `PROJECT.md` |
 | 2026-10-27 | Qoder | Tools/桌面灵宠完整能力 | 开放六只独立 Sprite 灵宠；新增静态图片裁剪与去背景、GIF/WebP、Sprite Sheet 和 PNG 序列自定义灵宠，完整资源加密保存且按需读取；接通真实 DeepSeek 文本对话并明确保持图像生成未接通；新增音乐、定时任务和 AI 生命周期联动，以及自定义资源边界校验、服务测试和浏览器验收 | `Tools/client/src/components/pet/*`, `Tools/client/src/api/petApi.ts`, `Tools/server/src/routes/pet.ts`, `services/pet*.ts`, `services/scheduler.ts`, `types/pet.ts`, `assets/pets/*`, `workbench/client/src/components/pet/*`, `api/petApi.ts`, `stores/chatStore.ts`, `hooks/useChat.ts`, `types/pet.ts`, `CLAUDE.md`, `PROJECT.md` |
 | 2026-12-08 | Qoder | 根目录/Electron 启动 | 重构启动流程：Electron 立即显示启动页，运行时自检 Node、端口、数据目录与加密仓库，再按 5 个后端、5 个前端、页面载入和首次渲染的真实里程碑推进进度，只有界面就绪才显示 100%；新增失败重试、环境安装器入口与 `%TEMP%\what-startup.log`；`npm run dev` 不再等待 5174，`predev` 移除阻塞式同步检查；密码页改为轮询三个数据服务并显示就绪数量 | `electron/main.js`, `electron/preload.js`, `electron/loading.html`, `electron/startup/preflight.js`, `electron/startup/orchestrator.js`, `scripts/clean-ports.js`, `package.json`, `workbench/client/src/App.tsx`, `electron.d.ts`, `components/layout/StartupSplash.tsx`, `components/chat/PasswordGate.tsx`, `CLAUDE.md`, `PROJECT.md` |
+| 2026-12-08 | Qoder | Music/双源聚合 | Music 默认首页改为双源聚合页：合并网易云每日推荐/收藏/歌单/历史与 QQ 歌单/猜你喜欢，推荐按歌名+主歌手去重后交替排列并标注来源，支持混合音源整组播放；两源歌单同墙展示并下钻各自详情页，单源完整主页保留在 `/source/:provider`。风格分析新增“双源聚合”，`/api/analyze/style` 支持 `playlists:[{provider,id}]`，混合模式从网易云每日推荐与 QQ 猜你喜欢构建候选，排除已分析与已收藏歌曲后由 AI 精选，响应返回 `provider=mixed` 与两源歌曲数 | `Music/client/src/components/dashboard/MergedHome.tsx`, `SourceHome.tsx`, `MusicHome.tsx`, `HomePage.tsx`, `StyleAnalyzer.tsx`, `Music/client/src/api/client.ts`, `Music/client/src/App.tsx`, `Music/server/src/routes/analyze.ts`, `PROJECT.md` |

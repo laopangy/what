@@ -729,6 +729,84 @@ async function analyzeInBatches(
   };
 }
 
+// ── mixed-source recommendation pool ──
+
+function normalizeTrackKey(name: string, artist: string): string {
+  const clean = (value: string) => value.toLowerCase().replace(/[\s\p{P}]/gu, "");
+  const primaryArtist = artist.split("/")[0] ?? "";
+  return `${clean(name)}|${clean(primaryArtist)}`;
+}
+
+/** Build a cross-source candidate pool from NetEase daily + QQ guess-you-like. */
+async function buildMixedCandidates(sourceMetas: SongMeta[]): Promise<SongMeta[]> {
+  const sourceIds = new Set(sourceMetas.map((song) => `${song.provider}:${song.providerId || song.id}`));
+  const sourceNames = new Set(sourceMetas.map((song) => normalizeTrackKey(song.name, song.artist)));
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const likedIds = await fetchLikedSongIds();
+  const qqPool: SongMeta[] = [];
+  const neteasePool: SongMeta[] = [];
+
+  const push = (pool: SongMeta[], meta: SongMeta, idKey: string) => {
+    if (!meta.name) return;
+    const nameKey = normalizeTrackKey(meta.name, meta.artist);
+    if (sourceIds.has(idKey) || sourceNames.has(nameKey)) return;
+    if (seenIds.has(idKey) || seenNames.has(nameKey)) return;
+    if (likedIds.has(meta.providerId || meta.id)) return;
+    seenIds.add(idKey);
+    seenNames.add(nameKey);
+    pool.push(meta);
+  };
+
+  try {
+    const songs = await getQQGuessYouLike(40);
+    for (const song of songs) {
+      push(qqPool, {
+        id: song.id,
+        name: song.name,
+        artist: song.artists.map((artist) => artist.name).join(" / "),
+        album: song.album.name,
+        provider: "qq",
+        providerId: song.providerId,
+        qqMid: song.qqMid,
+        mediaMid: song.mediaMid,
+        duration: song.duration,
+      }, `qq:${song.qqMid || song.id}`);
+    }
+  } catch (error) {
+    console.warn("[analyze] Mixed pool: QQ guess-you-like unavailable:", error);
+  }
+
+  const cookie = getCookie();
+  if (cookie) {
+    try {
+      const dailyResult = await (recommend_songs as ApiFn)({ cookie });
+      const dailyBody = dailyResult.body as {
+        code?: number;
+        data?: { dailySongs?: Record<string, unknown>[] };
+      };
+      if (dailyBody.code === 200 && dailyBody.data?.dailySongs) {
+        for (const raw of dailyBody.data.dailySongs) {
+          const meta = mapSongMeta(raw);
+          if (!meta.id) continue;
+          push(neteasePool, { ...meta, provider: "netease", providerId: meta.id }, `netease:${meta.id}`);
+        }
+      }
+    } catch (error) {
+      console.warn("[analyze] Mixed pool: NetEase daily unavailable:", error);
+    }
+  }
+
+  // Alternate sources so recommendations stay balanced across both platforms.
+  const mixed: SongMeta[] = [];
+  const maxLength = Math.max(qqPool.length, neteasePool.length);
+  for (let i = 0; i < maxLength; i++) {
+    if (neteasePool[i]) mixed.push(neteasePool[i]);
+    if (qqPool[i]) mixed.push(qqPool[i]);
+  }
+  return mixed;
+}
+
 // ── router ──
 
 export const analyzeRouter = Router();
@@ -739,49 +817,78 @@ export const analyzeRouter = Router();
  */
 analyzeRouter.post("/style", async (req, res, next) => {
   try {
-    const { playlistIds, provider } = z
+    const body = z
       .object({
-        playlistIds: z.array(z.string()).min(1).max(20),
-        provider: z.enum(["netease", "qq"]).default("netease"),
+        playlistIds: z.array(z.string().min(1)).min(1).max(20).optional(),
+        playlists: z
+          .array(z.object({ provider: z.enum(["netease", "qq"]), id: z.string().min(1) }))
+          .min(1)
+          .max(50)
+          .optional(),
+        provider: z.enum(["netease", "qq", "mixed"]).default("netease"),
       })
       .parse(req.body);
 
-    console.log("[analyze] Step 1 — fetching tracks...");
-    let allMetas: SongMeta[];
-    if (provider === "qq") {
-      const playlists = await Promise.all(playlistIds.map((id) => getQQPlaylistDetail(id)));
-      const seen = new Set<string>();
-      allMetas = playlists.flatMap((playlist) => playlist.tracks).flatMap((song) => {
-        if (seen.has(song.qqMid)) return [];
-        seen.add(song.qqMid);
-        return [{
-          id: song.id,
-          name: song.name,
-          artist: song.artists.map((artist) => artist.name).join(" / "),
-          album: song.album.name,
-          provider: "qq" as const,
-          providerId: song.providerId,
-          qqMid: song.qqMid,
-          mediaMid: song.mediaMid,
-          duration: song.duration,
-        }];
-      });
-    } else {
+    const refs = body.playlists
+      ?? (body.playlistIds ?? []).map((id) => ({
+        id,
+        provider: (body.provider === "qq" ? "qq" : "netease") as "netease" | "qq",
+      }));
+    if (refs.length === 0) {
+      return res.json({ success: false, error: "请选择至少一个歌单" });
+    }
+
+    const neteaseRefs = refs.filter((ref) => ref.provider === "netease");
+    const qqRefs = refs.filter((ref) => ref.provider === "qq");
+    const provider: "netease" | "qq" | "mixed" =
+      neteaseRefs.length > 0 && qqRefs.length > 0
+        ? "mixed"
+        : qqRefs.length > 0
+          ? "qq"
+          : "netease";
+
+    console.log(`[analyze] Step 1 — fetching tracks (${neteaseRefs.length} netease + ${qqRefs.length} qq)...`);
+    const allMetas: SongMeta[] = [];
+    const seenTracks = new Set<string>();
+    const addMeta = (meta: SongMeta, key: string) => {
+      if (seenTracks.has(key)) return;
+      seenTracks.add(key);
+      allMetas.push(meta);
+    };
+
+    if (qqRefs.length > 0) {
+      const playlists = await Promise.all(qqRefs.map((ref) => getQQPlaylistDetail(ref.id)));
+      for (const playlist of playlists) {
+        for (const song of playlist.tracks) {
+          addMeta({
+            id: song.id,
+            name: song.name,
+            artist: song.artists.map((artist) => artist.name).join(" / "),
+            album: song.album.name,
+            provider: "qq",
+            providerId: song.providerId,
+            qqMid: song.qqMid,
+            mediaMid: song.mediaMid,
+            duration: song.duration,
+          }, `qq:${song.qqMid || song.id}`);
+        }
+      }
+    }
+
+    if (neteaseRefs.length > 0) {
       const trackArrays = await Promise.all(
-        playlistIds.map((id) => fetchPlaylistTracks(toNumeric(id)))
+        neteaseRefs.map((ref) => fetchPlaylistTracks(toNumeric(ref.id)))
       );
-      const seen = new Set<string>();
-      const allSongs: Record<string, unknown>[] = [];
       for (const tracks of trackArrays) {
         for (const track of tracks) {
           const sid = String(track.id ?? "");
-          if (!seen.has(sid)) {
-            seen.add(sid);
-            allSongs.push(track);
-          }
+          if (!sid) continue;
+          addMeta(
+            { ...mapSongMeta(track), provider: "netease", providerId: sid },
+            `netease:${sid}`,
+          );
         }
       }
-      allMetas = allSongs.map((song) => ({ ...mapSongMeta(song), provider: "netease" }));
     }
     console.log("[analyze] Step 1 — done fetching tracks");
 
@@ -857,9 +964,26 @@ analyzeRouter.post("/style", async (req, res, next) => {
       }
     }
 
+    // Mixed analysis: recommend new songs from BOTH sources' live feeds,
+    // excluding tracks already in the analyzed playlists or the liked list.
+    if (provider === "mixed") {
+      try {
+        const candidates = await buildMixedCandidates(allMetas);
+        console.log(`[analyze] Mixed pool: ${candidates.length} new candidates across both sources`);
+        if (candidates.length >= 8) {
+          const selection = await callSongSelectionAI(candidates, finalAnalysis);
+          finalAnalysis.recommendedSongs = selection.recommendedSongIndices
+            .map((index) => candidates[index])
+            .filter(Boolean);
+        }
+      } catch (error) {
+        console.warn("[analyze] Failed to curate mixed recommendations:", error);
+      }
+    }
+
     // Filter out songs already in the user's liked (红心) playlist
     let filteredCount = 0;
-    if (provider === "netease") {
+    if (provider !== "qq") {
       try {
         const likedIds = await fetchLikedSongIds();
         if (likedIds.size > 0) {
@@ -893,6 +1017,10 @@ analyzeRouter.post("/style", async (req, res, next) => {
         analyzedSongs: finalAnalysis.analyzedSongs,
         batches: finalAnalysis.batches,
         provider,
+        sourceCounts: {
+          netease: allMetas.filter((song) => song.provider === "netease").length,
+          qq: allMetas.filter((song) => song.provider === "qq").length,
+        },
       },
     });
   } catch (err) {

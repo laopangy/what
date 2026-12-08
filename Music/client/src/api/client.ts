@@ -228,7 +228,7 @@ export const songApi = {
 
 // Analyze
 export const analyzeApi = {
-  style: (playlistIds: string[], provider: "netease" | "qq" = "netease") =>
+  style: (playlists: { provider: "netease" | "qq"; id: string }[]) =>
     api.post<{
       styleProfile: string;
       tasteClusters: { name: string; percentage: number; description: string; keyArtists: string[] }[];
@@ -252,8 +252,9 @@ export const analyzeApi = {
       analyzedSongs: number;
       sampled: boolean;
       filteredLikedSongs: number;
-      provider: "netease" | "qq";
-    }>("/analyze/style", { playlistIds, provider }),
+      provider: "netease" | "qq" | "mixed";
+      sourceCounts?: { netease: number; qq: number };
+    }>("/analyze/style", { playlists }),
   generatePlaylist: (name: string, songIds: string[]) =>
     api.post<{ playlistId: string; name: string; trackCount: number }>(
       "/analyze/generate-playlist",

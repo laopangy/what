@@ -8,11 +8,15 @@ import {
 import type { Song, Playlist } from "../../types/ncm";
 import WorkPlaylistButton from "./WorkPlaylistButton";
 
-export default function HomePage() {
+export default function HomePage({ initialProvider }: { initialProvider?: "netease" | "qq" }) {
   const navigate = useNavigate();
   const [provider, setProvider] = useState<"netease" | "qq">(() =>
-    localStorage.getItem("music-home-provider") === "qq" ? "qq" : "netease"
+    initialProvider ?? (localStorage.getItem("music-home-provider") === "qq" ? "qq" : "netease")
   );
+
+  useEffect(() => {
+    if (initialProvider) setProvider(initialProvider);
+  }, [initialProvider]);
   const [daily, setDaily] = useState<Song[]>([]);
   const [liked, setLiked] = useState<Song[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);

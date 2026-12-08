@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Sparkles,
   Music,
@@ -31,6 +31,18 @@ interface PlaylistWithSelect extends Playlist {
   selected: boolean;
 }
 
+interface MixedPlaylist {
+  key: string;
+  id: string;
+  provider: "netease" | "qq";
+  name: string;
+  coverUrl?: string;
+  trackCount?: number;
+  selected: boolean;
+}
+
+type ProviderMode = "netease" | "qq" | "all";
+
 type PageState = "select" | "analyzing" | "results" | "generated";
 
 interface AnalysisData {
@@ -56,15 +68,18 @@ interface AnalysisData {
   analyzedSongs: number;
   sampled: boolean;
   filteredLikedSongs: number;
-  provider: "netease" | "qq";
+  provider: "netease" | "qq" | "mixed";
+  sourceCounts?: { netease: number; qq: number };
 }
 
 // ── component ──
 
 export default function StyleAnalyzer() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [pageState, setPageState] = useState<PageState>("select");
   const [playlists, setPlaylists] = useState<PlaylistWithSelect[]>([]);
+  const [mixedPlaylists, setMixedPlaylists] = useState<MixedPlaylist[]>([]);
   const [tab, setTab] = useState<"created" | "collected">("created");
   const [loadingPlaylists, setLoadingPlaylists] = useState(false);
   const [analysis, setAnalysis] = useState<AnalysisData | null>(null);
@@ -74,7 +89,9 @@ export default function StyleAnalyzer() {
   const [generating, setGenerating] = useState(false);
   const [generatedId, setGeneratedId] = useState<string | null>(null);
   const [mode, setMode] = useState<"mine" | "friend">("mine");
-  const [provider, setProvider] = useState<"netease" | "qq">("netease");
+  const [provider, setProvider] = useState<ProviderMode>(() =>
+    searchParams.get("source") === "all" ? "all" : "netease"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<
     { userId: string; nickname: string; avatarUrl: string; followeds: number; signature: string }[]
@@ -96,6 +113,46 @@ export default function StyleAnalyzer() {
   useEffect(() => {
     setLoadingPlaylists(true);
     setError(null);
+    if (provider === "all") {
+      Promise.allSettled([playlistApi.created(50), playlistApi.collected(50), qqApi.home()])
+        .then(([createdResult, collectedResult, qqResult]) => {
+          const merged: MixedPlaylist[] = [];
+          const seenKeys = new Set<string>();
+          const add = (
+            playlist: { id: string; name: string; coverUrl?: string; trackCount?: number },
+            source: "netease" | "qq",
+          ) => {
+            const key = `${source}:${playlist.id}`;
+            if (!playlist.id || seenKeys.has(key)) return;
+            seenKeys.add(key);
+            merged.push({
+              key,
+              id: playlist.id,
+              provider: source,
+              name: playlist.name,
+              coverUrl: playlist.coverUrl,
+              trackCount: playlist.trackCount,
+              selected: false,
+            });
+          };
+          if (createdResult.status === "fulfilled") {
+            for (const playlist of extractPlaylists(createdResult.value.data)) add(playlist, "netease");
+          }
+          if (collectedResult.status === "fulfilled") {
+            for (const playlist of extractPlaylists(collectedResult.value.data)) add(playlist, "netease");
+          }
+          if (qqResult.status === "fulfilled" && qqResult.value.success && qqResult.value.data) {
+            const library = qqResult.value.data.library;
+            if (library.liked) add(library.liked, "qq");
+            for (const playlist of library.created) add(playlist, "qq");
+            for (const playlist of library.collected) add(playlist, "qq");
+          }
+          if (merged.length === 0) setError("暂无可分析的歌单，请检查网易云 / QQ 音乐登录状态");
+          setMixedPlaylists(merged);
+        })
+        .finally(() => setLoadingPlaylists(false));
+      return;
+    }
     if (provider === "qq") {
       qqApi.home()
         .then((res) => {
@@ -139,20 +196,35 @@ export default function StyleAnalyzer() {
     );
   }, []);
 
+  const toggleMixed = useCallback((key: string) => {
+    setMixedPlaylists((prev) =>
+      prev.map((p) => (p.key === key ? { ...p, selected: !p.selected } : p))
+    );
+  }, []);
+
   const selectedCount = playlists.filter((p) => p.selected).length;
+  const mixedSelectedCount = mixedPlaylists.filter((p) => p.selected).length;
+  const visiblePlaylists = provider === "all" ? mixedPlaylists : playlists;
+  const visibleSelectedCount = provider === "all" ? mixedSelectedCount : selectedCount;
   const selectAll = () => setPlaylists((prev) => prev.map((p) => ({ ...p, selected: true })));
   const deselectAll = () => setPlaylists((prev) => prev.map((p) => ({ ...p, selected: false })));
+  const selectAllMixed = () => setMixedPlaylists((prev) => prev.map((p) => ({ ...p, selected: true })));
+  const deselectAllMixed = () => setMixedPlaylists((prev) => prev.map((p) => ({ ...p, selected: false })));
 
   // ── analyze ──
 
   const handleAnalyze = async () => {
-    const selectedIds = playlists.filter((p) => p.selected).map((p) => p.id);
-    if (selectedIds.length === 0) return;
+    const refs = provider === "all"
+      ? mixedPlaylists.filter((p) => p.selected).map((p) => ({ provider: p.provider, id: p.id }))
+      : playlists
+          .filter((p) => p.selected)
+          .map((p) => ({ provider: provider === "qq" ? ("qq" as const) : ("netease" as const), id: p.id }));
+    if (refs.length === 0) return;
     setPageState("analyzing");
     setError(null);
     setProgress(null);
     try {
-      const res = await analyzeApi.style(selectedIds, provider);
+      const res = await analyzeApi.style(refs);
       if (res.success && res.data) {
         setAnalysis(res.data);
         setPageState("results");
@@ -191,16 +263,7 @@ export default function StyleAnalyzer() {
 
   const playRecommendations = () => {
     if (!analysis?.recommendedSongs.length) return;
-    playbackApi.playSongs(analysis.recommendedSongs.map((song) => ({
-      provider: song.provider || analysis.provider,
-      providerId: song.providerId,
-      qqMid: song.qqMid,
-      mediaMid: song.mediaMid,
-      originalId: analysis.provider === "netease" && /^\d+$/.test(song.id) ? Number(song.id) : undefined,
-      name: song.name,
-      artist: song.artist,
-      duration: song.duration,
-    })));
+    playbackApi.playSongs(analysis.recommendedSongs.map((song) => toPlayable(song, analysis.provider)));
   };
 
   // ── reset ──
@@ -295,7 +358,7 @@ export default function StyleAnalyzer() {
 
         {/* music provider */}
         <div className="flex gap-1 p-1 rounded-2xl bg-surface-raised border border-accent/10 w-fit">
-          {(["netease", "qq"] as const).map((source) => (
+          {(["netease", "qq", "all"] as const).map((source) => (
             <button
               key={source}
               onClick={() => {
@@ -309,7 +372,7 @@ export default function StyleAnalyzer() {
                   : "text-text-dim hover:text-text"
               }`}
             >
-              {source === "netease" ? "网易云音乐" : "QQ 音乐"}
+              {source === "netease" ? "网易云音乐" : source === "qq" ? "QQ 音乐" : "双源聚合"}
             </button>
           ))}
         </div>
@@ -479,7 +542,7 @@ export default function StyleAnalyzer() {
         )}
 
         {/* tab switcher (only show when playlists available) */}
-        {(mode === "mine" || friendUid) && (
+        {provider !== "all" && (mode === "mine" || friendUid) && (
           <div className="flex gap-1">
             {tabs.map(({ key, label }) => (
               <button
@@ -508,67 +571,96 @@ export default function StyleAnalyzer() {
           </div>
         )}
 
+        {/* mixed-source toolbar */}
+        {provider === "all" && !loadingPlaylists && mixedPlaylists.length > 0 && (
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-text-dim">已合并网易云与 QQ 音乐歌单，选择要参与分析的歌单</p>
+            <button
+              onClick={mixedSelectedCount === mixedPlaylists.length ? deselectAllMixed : selectAllMixed}
+              className="px-4 py-2 text-sm text-text-dim hover:text-text smooth"
+            >
+              {mixedSelectedCount === mixedPlaylists.length ? "取消全选" : "全选"}
+            </button>
+          </div>
+        )}
+
         {/* playlist grid */}
         {loadingPlaylists ? (
           <LoadingSpinner />
-        ) : playlists.length > 0 ? (
+        ) : visiblePlaylists.length > 0 ? (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-              {playlists.map((pl) => (
-                <button
-                  key={pl.id}
-                  onClick={() => togglePlaylist(pl.id)}
-                  className={`relative text-left rounded-2xl overflow-hidden smooth border-2 ${
-                    pl.selected
-                      ? "border-accent shadow-lg shadow-accent/20 scale-[1.02]"
-                      : "border-transparent hover:border-accent/30"
-                  }`}
-                >
-                  {/* cover */}
-                  <div className="aspect-square bg-surface-raised">
-                    {pl.coverUrl ? (
-                      <img
-                        src={pl.coverUrl}
-                        alt={pl.name}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-text-dim/20">
-                        <Music className="w-10 h-10" />
+              {visiblePlaylists.map((pl) => {
+                const uid = provider === "all" ? (pl as MixedPlaylist).key : pl.id;
+                const source = provider === "all" ? (pl as MixedPlaylist).provider : provider;
+                return (
+                  <button
+                    key={uid}
+                    onClick={() => (provider === "all" ? toggleMixed(uid) : togglePlaylist(uid))}
+                    className={`relative text-left rounded-2xl overflow-hidden smooth border-2 ${
+                      pl.selected
+                        ? "border-accent shadow-lg shadow-accent/20 scale-[1.02]"
+                        : "border-transparent hover:border-accent/30"
+                    }`}
+                  >
+                    {/* cover */}
+                    <div className="aspect-square bg-surface-raised">
+                      {pl.coverUrl ? (
+                        <img
+                          src={pl.coverUrl}
+                          alt={pl.name}
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-text-dim/20">
+                          <Music className="w-10 h-10" />
+                        </div>
+                      )}
+                    </div>
+                    {/* source badge */}
+                    {provider === "all" && (
+                      <span
+                        className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-medium border backdrop-blur ${
+                          source === "qq"
+                            ? "bg-accent/20 text-accent-dim border-accent/30"
+                            : "bg-sky-500/20 text-sky-200 border-sky-400/30"
+                        }`}
+                      >
+                        {source === "qq" ? "QQ" : "网易云"}
+                      </span>
+                    )}
+                    {/* info */}
+                    <div className="p-2.5 bg-surface/90 backdrop-blur">
+                      <p className="text-sm font-medium text-text truncate">{pl.name}</p>
+                      <p className="text-xs text-text-dim mt-0.5">
+                        {pl.trackCount ?? "?"} 首
+                      </p>
+                    </div>
+                    {/* check overlay */}
+                    {pl.selected && (
+                      <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-accent flex items-center justify-center">
+                        <CheckCircle className="w-4 h-4 text-white" />
                       </div>
                     )}
-                  </div>
-                  {/* info */}
-                  <div className="p-2.5 bg-surface/90 backdrop-blur">
-                    <p className="text-sm font-medium text-text truncate">{pl.name}</p>
-                    <p className="text-xs text-text-dim mt-0.5">
-                      {pl.trackCount ?? "?"} 首
-                    </p>
-                  </div>
-                  {/* check overlay */}
-                  {pl.selected && (
-                    <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-accent flex items-center justify-center">
-                      <CheckCircle className="w-4 h-4 text-white" />
-                    </div>
-                  )}
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
 
             {/* analyze button */}
             <div className="flex justify-center pt-4">
               <button
                 onClick={handleAnalyze}
-                disabled={selectedCount === 0}
+                disabled={visibleSelectedCount === 0}
                 className={`px-8 py-3 rounded-2xl font-medium smooth flex items-center gap-2 ${
-                  selectedCount > 0
+                  visibleSelectedCount > 0
                     ? "bg-accent text-white hover:bg-accent-dim shadow-lg shadow-accent/25 active:scale-95"
                     : "bg-surface-raised text-text-dim/50 cursor-not-allowed"
                 }`}
               >
                 <Sparkles className="w-5 h-5" />
-                开始分析 ({selectedCount} 个歌单)
+                开始分析 ({visibleSelectedCount} 个歌单)
               </button>
             </div>
           </>
@@ -577,11 +669,13 @@ export default function StyleAnalyzer() {
             icon={<Music className="w-12 h-12" />}
             title="暂无歌单"
             description={
-              mode === "friend"
-                ? `${friendNickname || "该用户"}还没有公开歌单`
-                : tab === "created"
-                  ? "去创建你的第一个歌单吧"
-                  : "去收藏一些喜欢的歌单吧"
+              provider === "all"
+                ? "网易云或 QQ 音乐中没有可分析的歌单，请检查登录状态"
+                : mode === "friend"
+                  ? `${friendNickname || "该用户"}还没有公开歌单`
+                  : tab === "created"
+                    ? "去创建你的第一个歌单吧"
+                    : "去收藏一些喜欢的歌单吧"
             }
           />
         )}
@@ -608,7 +702,7 @@ export default function StyleAnalyzer() {
             AI 正在分析{friendNickname ? ` ${friendNickname} ` : "你的"}音乐品味…
           </h2>
           <p className="text-sm text-text-dim">
-            {progress?.message || `正在扫描 ${selectedCount} 个歌单的歌曲风格`}
+            {progress?.message || `正在扫描 ${visibleSelectedCount} 个歌单的歌曲风格`}
           </p>
           {progress?.totalSongs && (
             <p className="text-xs text-text-dim/50">
@@ -672,6 +766,11 @@ export default function StyleAnalyzer() {
                 已采样 {analysis.analyzedSongs}/{analysis.totalSongs} 首
               </span>
             )}
+            {analysis.sourceCounts && (
+              <span className="text-xs text-text-dim/60 bg-surface-raised px-2 py-0.5 rounded-full">
+                网易云 {analysis.sourceCounts.netease} 首 · QQ {analysis.sourceCounts.qq} 首
+              </span>
+            )}
           </div>
           <p className="text-sm text-text-dim leading-relaxed">{analysis.styleProfile}</p>
           <p className="text-sm text-accent-dim italic">{analysis.favoritePatterns}</p>
@@ -728,7 +827,11 @@ export default function StyleAnalyzer() {
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-base font-semibold text-text flex items-center gap-2">
               <Music className="w-4 h-4 text-accent" />
-              {analysis.provider === "qq" ? "猜你喜欢精选" : "精选推荐"} ({analysis.recommendedSongs.length} 首)
+              {analysis.provider === "qq"
+                ? "猜你喜欢精选"
+                : analysis.provider === "mixed"
+                  ? "双源推荐 · 你可能喜欢"
+                  : "精选推荐"} ({analysis.recommendedSongs.length} 首)
             </h3>
             {analysis.recommendedSongs.length > 0 && (
               <button
@@ -749,16 +852,7 @@ export default function StyleAnalyzer() {
             {analysis.recommendedSongs.map((song, i) => (
               <button
                 key={song.id}
-                onClick={() => playbackApi.playSongs([{
-                  provider: song.provider || analysis.provider,
-                  providerId: song.providerId,
-                  qqMid: song.qqMid,
-                  mediaMid: song.mediaMid,
-                  originalId: analysis.provider === "netease" && /^\d+$/.test(song.id) ? Number(song.id) : undefined,
-                  name: song.name,
-                  artist: song.artist,
-                  duration: song.duration,
-                }])}
+                onClick={() => playbackApi.playSongs([toPlayable(song, analysis.provider)])}
                 className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-accent/5 smooth cursor-pointer"
               >
                 <span className="w-5 text-xs text-text-dim/50 text-right tabular-nums">
@@ -771,6 +865,17 @@ export default function StyleAnalyzer() {
                     {song.album ? ` · ${song.album}` : ""}
                   </p>
                 </div>
+                {analysis.provider === "mixed" && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                      (song.provider ?? "netease") === "qq"
+                        ? "bg-accent/10 text-accent-dim border-accent/25"
+                        : "bg-sky-500/10 text-sky-300 border-sky-500/25"
+                    }`}
+                  >
+                    {(song.provider ?? "netease") === "qq" ? "QQ" : "网易云"}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -823,7 +928,7 @@ export default function StyleAnalyzer() {
               onClick={reset}
               className="px-6 py-2.5 rounded-2xl font-medium bg-surface-raised text-text-dim hover:text-text smooth"
             >
-              继续分析 QQ 歌单
+              {analysis.provider === "mixed" ? "继续分析其他歌单" : "继续分析 QQ 歌单"}
             </button>
           </div>
         )}
@@ -905,6 +1010,24 @@ function TagSection({
 }
 
 // ── helpers ──
+
+function toPlayable(
+  song: AnalysisData["recommendedSongs"][number],
+  provider: AnalysisData["provider"],
+) {
+  const source = song.provider ?? (provider === "qq" ? "qq" : "netease");
+  const numericId = song.providerId ?? song.id;
+  return {
+    provider: source,
+    providerId: song.providerId,
+    qqMid: song.qqMid,
+    mediaMid: song.mediaMid,
+    originalId: source === "netease" && /^\d+$/.test(numericId) ? Number(numericId) : undefined,
+    name: song.name,
+    artist: song.artist,
+    duration: song.duration,
+  };
+}
 
 function extractPlaylists(data: unknown): Playlist[] {
   const d = data as Record<string, unknown> | undefined;

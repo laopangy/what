@@ -12,6 +12,7 @@ import StyleAnalyzer from "./components/dashboard/StyleAnalyzer";
 import PersonalizedPlaylists from "./components/dashboard/PersonalizedPlaylists";
 import SettingsPage from "./components/dashboard/SettingsPage";
 import QQPlaylistDetail from "./components/dashboard/QQPlaylistDetail";
+import SourceHome from "./components/dashboard/SourceHome";
 import { useTheme } from "./hooks/useTheme";
 
 export default function App() {
@@ -20,6 +21,7 @@ export default function App() {
     <AppLayout>
       <Routes>
         <Route path="/" element={<MusicHome />} />
+        <Route path="/source/:provider" element={<SourceHome />} />
         <Route path="/now-playing" element={<NowPlaying />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/playlists" element={<PlaylistBrowser />} />
